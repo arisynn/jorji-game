@@ -145,7 +145,7 @@ export function App() {
   if (launchingGameTitle) {
     return (
       <div className="hub-shell" style={{ alignItems: 'center', justifyContent: 'center', gap: 12 }}>
-        <img src="/george-avatar.jpg" alt="JorjiGame" className="brand-avatar" style={{ width: 64, height: 64, borderRadius: 20 }} />
+        <img src="/assets/hub-logo.png" alt="JorjiGame" className="brand-avatar" style={{ width: 64, height: 64, borderRadius: 20 }} />
         <div className="brand-title">Membuka {launchingGameTitle}...</div>
       </div>
     );
@@ -159,7 +159,7 @@ export function App() {
       {/* Hub Header */}
       <header className="hub-header">
         <div className="brand-row">
-          <img src="/george-avatar.jpg" alt="JorjiGame" className="brand-avatar" />
+          <img src="/assets/hub-logo.png" alt="JorjiGame" className="brand-avatar" />
           <div>
             <h1 className="brand-title">JorjiGame</h1>
             <div className="brand-sub">
