@@ -15,6 +15,7 @@ import {
 } from './lib/supabase.ts';
 import {
   initHubTelegram,
+  markStartParamConsumed,
   shareHubInvite,
   triggerHaptic,
 } from './lib/telegram.ts';
@@ -89,10 +90,19 @@ export function App() {
   // If deep-linked directly to a game (?game=timber-rush&room=...), navigate directly (zero iframe!)
   useEffect(() => {
     const initial = getHubGame(boot.initialGame);
-    if (!initial) return;
+    if (!initial) {
+      if (typeof window !== 'undefined' && window.location.search.includes('from_game=')) {
+        const clean = new URL(window.location.href);
+        clean.searchParams.delete('from_game');
+        window.history.replaceState({}, '', clean.toString());
+      }
+      return;
+    }
+    markStartParamConsumed(boot.rawStartParam);
     const targetUrl = buildGameLaunchUrl({
       game: initial,
       roomCode: boot.initialRoomCode,
+      entry: 'chat',
       identity: {
         displayName: boot.user?.displayName || displayName,
         telegramId: boot.user?.telegramId ?? null,
@@ -112,6 +122,7 @@ export function App() {
     const targetUrl = buildGameLaunchUrl({
       game: meta,
       roomCode: null,
+      entry: 'hub',
       identity: {
         displayName,
         telegramId: boot.user?.telegramId ?? profile?.telegram_id ?? null,

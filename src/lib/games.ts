@@ -50,6 +50,7 @@ export function getHubGame(id: string | null | undefined): HubGameMeta | null {
 export function buildGameLaunchUrl(params: {
   game: HubGameMeta;
   roomCode?: string | null;
+  entry?: 'hub' | 'chat';
   identity: {
     displayName: string;
     telegramId?: number | null;
@@ -65,6 +66,7 @@ export function buildGameLaunchUrl(params: {
       : 'https://jorji-game.vercel.app';
 
   url.searchParams.set('hub', hubOrigin);
+  url.searchParams.set('entry', params.entry ?? 'hub');
   if (params.roomCode) {
     url.searchParams.set('room', params.roomCode.toUpperCase());
   }

@@ -11,9 +11,20 @@ export interface HubBootRoute {
   isTelegram: boolean;
   user: TelegramUserProfile | null;
   hubKey: string;
+  rawStartParam: string | null;
   initialGame: HubGameId | null;
   initialRoomCode: string | null;
   initialTab: 'arcade' | 'leaderboard' | 'profile';
+}
+
+const CONSUMED_START_PARAM_KEY = 'jorji_consumed_start_param_v1';
+
+export function markStartParamConsumed(raw?: string | null): void {
+  const val = raw?.trim();
+  if (!val) return;
+  try {
+    sessionStorage.setItem(CONSUMED_START_PARAM_KEY, val);
+  } catch {}
 }
 
 interface TelegramBackButton {
@@ -169,9 +180,23 @@ export function initHubTelegram(): HubBootRoute {
     localStorage.setItem('jorji_hub_key_v1', hubKey);
   } catch {}
 
-  const fromStart = parseStartParam(
-    tg?.initDataUnsafe?.start_param || params.get('tgWebAppStartParam'),
-  );
+  const rawStartParam = (
+    tg?.initDataUnsafe?.start_param ||
+    params.get('tgWebAppStartParam') ||
+    ''
+  ).trim();
+  const isReturningFromGame = params.get('from_game') === '1' || Boolean(params.get('tab'));
+  let alreadyConsumed = false;
+  if (rawStartParam) {
+    try {
+      alreadyConsumed = sessionStorage.getItem(CONSUMED_START_PARAM_KEY) === rawStartParam;
+    } catch {}
+  }
+
+  const fromStart =
+    isReturningFromGame || alreadyConsumed
+      ? { game: null, room: null, tab: 'arcade' as const }
+      : parseStartParam(rawStartParam);
 
   const qGame = params.get('game');
   const qRoom = params.get('room')?.trim().toUpperCase() || null;
@@ -188,6 +213,7 @@ export function initHubTelegram(): HubBootRoute {
     isTelegram: Boolean(tg),
     user,
     hubKey,
+    rawStartParam: rawStartParam || null,
     initialGame,
     initialRoomCode,
     initialTab,
