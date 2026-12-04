@@ -55,6 +55,7 @@ export function buildGameLaunchUrl(params: {
     telegramId?: number | null;
     username?: string | null;
     avatarUrl?: string | null;
+    hubKey?: string | null;
   };
 }): string {
   const url = new URL(params.game.baseUrl);
@@ -66,6 +67,9 @@ export function buildGameLaunchUrl(params: {
   url.searchParams.set('hub', hubOrigin);
   if (params.roomCode) {
     url.searchParams.set('room', params.roomCode.toUpperCase());
+  }
+  if (params.identity.hubKey) {
+    url.searchParams.set('hub_key', params.identity.hubKey);
   }
   if (params.identity.displayName) {
     url.searchParams.set('hub_name', params.identity.displayName);

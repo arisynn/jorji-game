@@ -50,6 +50,7 @@ export function App() {
         telegramId: boot.user?.telegramId ?? null,
         username: boot.user?.username ?? null,
         avatarUrl: boot.user?.avatarUrl ?? null,
+        hubKey: boot.hubKey,
       });
       if (synced) {
         setProfile(synced);
@@ -97,6 +98,7 @@ export function App() {
         telegramId: boot.user?.telegramId ?? null,
         username: boot.user?.username ?? null,
         avatarUrl: boot.user?.avatarUrl ?? null,
+        hubKey: boot.hubKey,
       },
     });
     window.location.replace(targetUrl);
@@ -115,6 +117,7 @@ export function App() {
         telegramId: boot.user?.telegramId ?? profile?.telegram_id ?? null,
         username: boot.user?.username ?? profile?.username ?? null,
         avatarUrl: boot.user?.avatarUrl ?? profile?.avatar_url ?? null,
+        hubKey: boot.hubKey,
       },
     });
     window.location.assign(targetUrl);

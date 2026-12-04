@@ -10,6 +10,7 @@ export interface TelegramUserProfile {
 export interface HubBootRoute {
   isTelegram: boolean;
   user: TelegramUserProfile | null;
+  hubKey: string;
   initialGame: HubGameId | null;
   initialRoomCode: string | null;
   initialTab: 'arcade' | 'leaderboard' | 'profile';
@@ -133,10 +134,11 @@ export function initHubTelegram(): HubBootRoute {
   // Restore forwarded or cached Telegram user when returning from a game
   if (!user) {
     const qTgId = params.get('hub_tg_id');
+    const qName = params.get('hub_name')?.trim();
     if (qTgId && /^\d+$/.test(qTgId)) {
       user = {
         telegramId: Number(qTgId),
-        displayName: (params.get('hub_name') || params.get('hub_user') || `TG-${qTgId}`).slice(0, 24),
+        displayName: (qName || params.get('hub_user') || `TG-${qTgId}`).slice(0, 24),
         username: params.get('hub_user') || null,
         avatarUrl: params.get('hub_avatar') || null,
       };
@@ -150,6 +152,22 @@ export function initHubTelegram(): HubBootRoute {
       } catch {}
     }
   }
+
+  let hubKey = params.get('hub_key')?.trim() || '';
+  if (!hubKey) {
+    try {
+      hubKey = localStorage.getItem('jorji_hub_key_v1') || '';
+    } catch {}
+  }
+  if (!hubKey) {
+    hubKey =
+      typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `hub-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+  try {
+    localStorage.setItem('jorji_hub_key_v1', hubKey);
+  } catch {}
 
   const fromStart = parseStartParam(
     tg?.initDataUnsafe?.start_param || params.get('tgWebAppStartParam'),
@@ -169,6 +187,7 @@ export function initHubTelegram(): HubBootRoute {
   return {
     isTelegram: Boolean(tg),
     user,
+    hubKey,
     initialGame,
     initialRoomCode,
     initialTab,

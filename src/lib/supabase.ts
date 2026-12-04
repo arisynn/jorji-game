@@ -86,6 +86,7 @@ export async function syncJorjiProfile(identity: {
   telegramId?: number | null;
   username?: string | null;
   avatarUrl?: string | null;
+  hubKey?: string | null;
 }): Promise<JorjiProfileRow | null> {
   if (!supabase) return null;
   await ensureSignedIn();
@@ -94,6 +95,7 @@ export async function syncJorjiProfile(identity: {
     p_telegram_id: identity.telegramId ?? null,
     p_username: identity.username ?? null,
     p_avatar_url: identity.avatarUrl ?? null,
+    p_hub_key: identity.hubKey ?? null,
   });
   if (error || !data) return null;
   return data as JorjiProfileRow;
