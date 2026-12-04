@@ -1,4 +1,4 @@
-export type HubGameId = 'timber-rush' | 'blocade';
+export type HubGameId = 'timber-rush' | 'blocade' | 'paradoxe';
 
 export interface HubGameMeta {
   id: HubGameId;
@@ -17,6 +17,10 @@ const TIMBER_URL = (
 
 const BLOCADE_URL = (
   (import.meta.env.VITE_BLOCADE_URL as string | undefined) || 'https://blocade-game.vercel.app'
+).replace(/\/$/, '');
+
+const PARADOXE_URL = (
+  (import.meta.env.VITE_PARADOXE_URL as string | undefined) || 'https://paradoxe.vercel.app'
 ).replace(/\/$/, '');
 
 export const HUB_GAMES: HubGameMeta[] = [
@@ -39,6 +43,16 @@ export const HUB_GAMES: HubGameMeta[] = [
     accent: '#54B894',
     accentLight: '#DCF5EC',
     tags: ['Vs 3 Bot', 'AI Arena', 'Online 1v1'],
+  },
+  {
+    id: 'paradoxe',
+    title: 'PASTEL PARADOX',
+    tagline: 'Geser semua blok 8-arah sekaligus dengan aturan terbalik & rotasi—uji logika di papan 5×5!',
+    genre: '8-Dir Logic Puzzle',
+    baseUrl: PARADOXE_URL,
+    accent: '#73a4f5',
+    accentLight: '#e0ecff',
+    tags: ['Solo Puzzle', 'Paradox Lab', 'Global Rank'],
   },
 ];
 

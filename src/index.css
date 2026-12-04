@@ -350,6 +350,52 @@ body,
   color: #2d2a3a;
 }
 
+.game-banner-paradoxe {
+  background: linear-gradient(135deg, #ffe4ec 0%, #f0f4f8 48%, #dceaff 100%);
+  gap: 14px;
+}
+
+.paradoxe-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 22px);
+  gap: 5px;
+  padding: 8px;
+  background: #ffffff;
+  border-radius: 14px;
+  box-shadow: 0 8px 18px rgba(115, 164, 245, 0.18);
+}
+
+.px-mini-cell {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 900;
+  color: #ffffff;
+}
+
+.px-mini-pink { background: linear-gradient(135deg, #ff9eb1, #ff758f); }
+.px-mini-blue { background: linear-gradient(135deg, #9dbff9, #73a4f5); }
+.px-mini-mint { background: linear-gradient(135deg, #bbf0c3, #96e6a1); color: #1f5c3a; }
+.px-mini-gold { background: linear-gradient(135deg, #ffe099, #ffd166); color: #7a4c00; }
+.px-mini-wall { background: #cbd5e1; }
+
+.paradoxe-hero-title {
+  display: flex;
+  flex-direction: column;
+  line-height: 0.96;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+}
+
+.paradoxe-hero-pink { color: #ff758f; }
+.paradoxe-hero-blue { color: #73a4f5; }
+
 .game-genre-chip {
   position: absolute;
   top: 10px;
@@ -445,6 +491,10 @@ body,
   background: linear-gradient(135deg, #54b894, #2f8f6e);
 }
 
+.play-cta-paradoxe {
+  background: linear-gradient(135deg, #73a4f5, #4f86eb);
+}
+
 /* Coming Soon strip */
 .soon-row {
   display: grid;
@@ -478,9 +528,9 @@ body,
 /* Leaderboard */
 .segmented-bar {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-  padding: 5px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  padding: 4px;
   background: var(--bg-recess);
   border-radius: 16px;
 }
@@ -489,14 +539,15 @@ body,
   position: relative;
   border: none;
   background: transparent;
-  padding: 9px 6px;
+  padding: 9px 4px;
   border-radius: 12px;
   font-family: var(--font-display);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
   color: var(--ink-secondary);
   cursor: pointer;
   z-index: 1;
+  white-space: nowrap;
 }
 
 .seg-btn.active {
@@ -652,6 +703,10 @@ body,
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.per-game-card-wide {
+  grid-column: 1 / -1;
 }
 
 .per-game-title {

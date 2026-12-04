@@ -4,6 +4,7 @@ const APP_SHORT_NAME = (process.env.VITE_TELEGRAM_APP_SHORT_NAME || '').trim();
 
 const BANNER_TIMBER = `${HUB_URL}/assets/card-timber.jpg`;
 const BANNER_BLOCADE = `${HUB_URL}/assets/card-blocade.jpg`;
+const BANNER_PARADOXE = `${HUB_URL}/assets/card-paradoxe.jpg`;
 const BANNER_HUB = `${HUB_URL}/assets/card-hub.jpg`;
 
 interface TelegramUpdate {
@@ -138,6 +139,28 @@ async function handleInlineQuery(
       },
     },
     {
+      keywords: ['paradoxe', 'paradox', 'pastel', 'puzzle', 'otak', 'logic', 'queen', 'main', 'play'],
+      result: {
+        type: 'photo',
+        id: `paradoxe-${Date.now()}`,
+        photo_url: BANNER_PARADOXE,
+        thumbnail_url: BANNER_PARADOXE,
+        photo_width: 960,
+        photo_height: 640,
+        title: 'Pastel Paradox',
+        description: '8-Dir Logic Puzzle · Adu Otak 5×5',
+        caption: 'Sanggup tembus level berapa di Pastel Paradox?',
+        reply_markup: {
+          inline_keyboard: [
+            [
+              { text: '🧩 Main', url: buildMiniAppUrl('paradoxe') },
+              { text: '🏆 Ranking', url: buildMiniAppUrl('leaderboard') },
+            ],
+          ],
+        },
+      },
+    },
+    {
       keywords: ['hub', 'arcade', 'jorji', 'rank', 'leaderboard', 'all', 'game'],
       result: {
         type: 'photo',
@@ -195,7 +218,7 @@ export async function GET(): Promise<Response> {
       ok: true,
       bot: BOT_USERNAME,
       hub: 'JorjiGame',
-      games: ['timber-rush', 'blocade'],
+      games: ['timber-rush', 'blocade', 'paradoxe'],
       inlineReady: true,
       directMiniAppReady: directReady,
     }),
@@ -305,6 +328,17 @@ export async function POST(request: Request): Promise<Response> {
             ],
           },
         });
+      } else if (argLower === 'paradoxe' || argLower === 'paradox') {
+        await telegramApi(botToken, 'sendMessage', {
+          chat_id: chatId,
+          text: '<b>Pastel Paradox</b> siap dimainkan.',
+          parse_mode: 'HTML',
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: '🧩 Main Pastel Paradox', web_app: { url: `${HUB_URL}/?game=paradoxe` } }],
+            ],
+          },
+        });
       } else if (argLower === 'leaderboard') {
         await telegramApi(botToken, 'sendMessage', {
           chat_id: chatId,
@@ -328,6 +362,7 @@ export async function POST(request: Request): Promise<Response> {
                 { text: '🪓 Timber Rush', web_app: { url: `${HUB_URL}/?game=timber-rush` } },
                 { text: '⚔️ Blocade', web_app: { url: `${HUB_URL}/?game=blocade` } },
               ],
+              [{ text: '🧩 Pastel Paradox', web_app: { url: `${HUB_URL}/?game=paradoxe` } }],
               [{ text: '🚀 Bagikan ke Chat', switch_inline_query: '' }],
             ],
           },
@@ -345,6 +380,7 @@ export async function POST(request: Request): Promise<Response> {
               { text: '🪓 Timber Rush', web_app: { url: `${HUB_URL}/?game=timber-rush` } },
               { text: '⚔️ Blocade', web_app: { url: `${HUB_URL}/?game=blocade` } },
             ],
+            [{ text: '🧩 Pastel Paradox', web_app: { url: `${HUB_URL}/?game=paradoxe` } }],
           ],
         },
       });
@@ -372,6 +408,20 @@ export async function POST(request: Request): Promise<Response> {
             [
               { text: '🕹 Main', web_app: { url: `${HUB_URL}/?game=blocade` } },
               { text: '⚔️ Tantang', switch_inline_query: 'blocade' },
+            ],
+          ],
+        },
+      });
+    } else if (cmd === '/paradoxe' || cmd === '/paradox') {
+      await telegramApi(botToken, 'sendMessage', {
+        chat_id: chatId,
+        text: '<b>Pastel Paradox</b>',
+        parse_mode: 'HTML',
+        reply_markup: {
+          inline_keyboard: [
+            [
+              { text: '🧩 Main', web_app: { url: `${HUB_URL}/?game=paradoxe` } },
+              { text: '🚀 Tantang', switch_inline_query: 'paradoxe' },
             ],
           ],
         },

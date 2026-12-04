@@ -26,7 +26,7 @@ export function App() {
   const boot = useMemo(() => initHubTelegram(), []);
 
   const [tab, setTab] = useState<'arcade' | 'leaderboard' | 'profile'>(boot.initialTab);
-  const [lbBoard, setLbBoard] = useState<'global' | 'timber' | 'blocade'>('global');
+  const [lbBoard, setLbBoard] = useState<'global' | 'timber' | 'blocade' | 'paradoxe'>('global');
   const [displayName, setDisplayName] = useState(
     boot.user?.displayName || localStorage.getItem(NAME_STORAGE_KEY) || 'Player',
   );
@@ -226,7 +226,7 @@ export function App() {
 
               <div className="section-head">
                 <h2 className="section-title">Pilih Game</h2>
-                <span className="section-badge">2 Game Live</span>
+                <span className="section-badge">{HUB_GAMES.length} Game Live</span>
               </div>
 
               {HUB_GAMES.map((game) => (
@@ -245,7 +245,7 @@ export function App() {
                         className="game-banner-logo"
                       />
                     </div>
-                  ) : (
+                  ) : game.id === 'blocade' ? (
                     <div className="game-banner game-banner-blocade">
                       <span className="game-genre-chip">{game.genre}</span>
                       <div className="blocade-mini-grid" aria-hidden="true">
@@ -257,6 +257,25 @@ export function App() {
                         ))}
                       </div>
                       <div className="blocade-hero-title">BLOCADE</div>
+                    </div>
+                  ) : (
+                    <div className="game-banner game-banner-paradoxe">
+                      <span className="game-genre-chip">{game.genre}</span>
+                      <div className="paradoxe-mini-grid" aria-hidden="true">
+                        <div className="px-mini-cell px-mini-pink">→</div>
+                        <div className="px-mini-cell" />
+                        <div className="px-mini-cell px-mini-blue">←</div>
+                        <div className="px-mini-cell" />
+                        <div className="px-mini-cell px-mini-wall" />
+                        <div className="px-mini-cell px-mini-gold">↗</div>
+                        <div className="px-mini-cell px-mini-mint">↓</div>
+                        <div className="px-mini-cell" />
+                        <div className="px-mini-cell" />
+                      </div>
+                      <div className="paradoxe-hero-title">
+                        <span className="paradoxe-hero-pink">PASTEL</span>
+                        <span className="paradoxe-hero-blue">PARADOX</span>
+                      </div>
                     </div>
                   )}
 
@@ -279,17 +298,28 @@ export function App() {
                             Best: <strong>{profile?.timber_best_score ?? 0}</strong> ·{' '}
                             <strong>{profile?.timber_wins ?? 0}W</strong>
                           </>
-                        ) : (
+                        ) : game.id === 'blocade' ? (
                           <>
                             Menang: <strong>{profile?.blocade_wins ?? 0}</strong> · Streak:{' '}
                             <strong>{profile?.blocade_best_streak ?? 0}</strong>
+                          </>
+                        ) : (
+                          <>
+                            Level: <strong>{profile?.paradoxe_level ?? 1}</strong> · ⭐{' '}
+                            <strong>{profile?.paradoxe_stars ?? 0}</strong>
                           </>
                         )}
                       </div>
                       <motion.button
                         whileTap={{ scale: 0.95 }}
                         type="button"
-                        className={`play-cta ${game.id === 'timber-rush' ? 'play-cta-timber' : 'play-cta-blocade'}`}
+                        className={`play-cta ${
+                          game.id === 'timber-rush'
+                            ? 'play-cta-timber'
+                            : game.id === 'blocade'
+                              ? 'play-cta-blocade'
+                              : 'play-cta-paradoxe'
+                        }`}
                         onClick={() => launchGame(game.id)}
                       >
                         MAIN ▶
@@ -327,9 +357,10 @@ export function App() {
               <div className="segmented-bar">
                 {(
                   [
-                    ['global', '🏆 Global XP'],
+                    ['global', '🏆 Global'],
                     ['timber', '🪓 Timber'],
                     ['blocade', '⚔️ Blocade'],
+                    ['paradoxe', '🧩 Paradox'],
                   ] as const
                 ).map(([key, label]) => (
                   <button
@@ -388,7 +419,9 @@ export function App() {
                               ? `Lv.${lv.level} · ${row.timber_wins}W Duel · ${row.jorji_coins} Coins`
                               : lbBoard === 'blocade'
                                 ? `${row.blocade_wins}W/${row.blocade_losses}L · Best Streak ${row.blocade_best_streak}`
-                                : `Lv.${lv.level} ${lv.title} · Timber ${row.timber_best_score} · Blocade ${row.blocade_wins}W`}
+                                : lbBoard === 'paradoxe'
+                                  ? `⭐ ${row.paradoxe_stars ?? 0} Bintang · ${row.paradoxe_xp ?? 0} XP`
+                                  : `Lv.${lv.level} · Timber ${row.timber_best_score} · Blocade ${row.blocade_wins}W · Paradox L${row.paradoxe_level ?? 1}`}
                           </div>
                         </div>
                         <div className="lb-metric">
@@ -396,7 +429,9 @@ export function App() {
                             ? row.timber_best_score
                             : lbBoard === 'blocade'
                               ? `${row.blocade_xp} XP`
-                              : `${row.global_xp} XP`}
+                              : lbBoard === 'paradoxe'
+                                ? `Lv.${row.paradoxe_level ?? 1}`
+                                : `${row.global_xp} XP`}
                         </div>
                       </div>
                     );
@@ -500,6 +535,22 @@ export function App() {
                   <div className="per-game-stat">
                     <span>Best Streak</span>
                     <strong>{profile?.blocade_best_streak ?? 0}</strong>
+                  </div>
+                </div>
+
+                <div className="per-game-card per-game-card-wide">
+                  <div className="per-game-title">🧩 PASTEL PARADOX</div>
+                  <div className="per-game-stat">
+                    <span>Level Tertinggi</span>
+                    <strong>Lv.{profile?.paradoxe_level ?? 1}</strong>
+                  </div>
+                  <div className="per-game-stat">
+                    <span>Total Bintang</span>
+                    <strong>⭐ {profile?.paradoxe_stars ?? 0}</strong>
+                  </div>
+                  <div className="per-game-stat">
+                    <span>Paradox XP</span>
+                    <strong>{profile?.paradoxe_xp ?? 0}</strong>
                   </div>
                 </div>
               </div>

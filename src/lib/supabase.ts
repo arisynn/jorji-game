@@ -33,6 +33,9 @@ export interface JorjiProfileRow {
   timber_losses: number;
   timber_equipped_player: string;
   timber_equipped_tree: string;
+  paradoxe_xp?: number;
+  paradoxe_level?: number;
+  paradoxe_stars?: number;
   created_at: string;
   updated_at: string;
 }
@@ -102,7 +105,7 @@ export async function syncJorjiProfile(identity: {
 }
 
 export async function fetchHubLeaderboard(
-  board: 'global' | 'timber' | 'blocade',
+  board: 'global' | 'timber' | 'blocade' | 'paradoxe',
   limit = 25,
 ): Promise<JorjiProfileRow[]> {
   if (!supabase) return [];
@@ -112,6 +115,11 @@ export async function fetchHubLeaderboard(
     query = query.order('timber_best_score', { ascending: false }).order('timber_xp', { ascending: false });
   } else if (board === 'blocade') {
     query = query.order('blocade_xp', { ascending: false }).order('blocade_wins', { ascending: false });
+  } else if (board === 'paradoxe') {
+    query = query
+      .order('paradoxe_level', { ascending: false })
+      .order('paradoxe_stars', { ascending: false })
+      .order('paradoxe_xp', { ascending: false });
   } else {
     query = query.order('global_xp', { ascending: false }).order('jorji_coins', { ascending: false });
   }

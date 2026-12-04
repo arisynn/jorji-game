@@ -95,6 +95,9 @@ function parseStartParam(raw?: string | null): {
   if (lower === 'blocade') {
     return { game: 'blocade', room: null, tab: 'arcade' };
   }
+  if (lower === 'paradoxe' || lower === 'paradox' || lower === 'puzzle') {
+    return { game: 'paradoxe', room: null, tab: 'arcade' };
+  }
   if (lower.startsWith('timber_')) {
     const code = trimmed.slice(7).toUpperCase();
     return { game: 'timber-rush', room: /^[A-Z0-9]{4,8}$/.test(code) ? code : null, tab: 'arcade' };
@@ -203,7 +206,7 @@ export function initHubTelegram(): HubBootRoute {
   const qTab = params.get('tab');
 
   const initialGame: HubGameId | null =
-    qGame === 'timber-rush' || qGame === 'blocade' ? qGame : fromStart.game;
+    qGame === 'timber-rush' || qGame === 'blocade' || qGame === 'paradoxe' ? qGame : fromStart.game;
   const initialRoomCode =
     qRoom && /^[A-Z0-9]{4,8}$/.test(qRoom) ? qRoom : fromStart.room;
   const initialTab =
