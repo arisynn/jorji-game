@@ -1,11 +1,10 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  buildEmbeddedGameUrl,
+  buildGameLaunchUrl,
   getHubGame,
   HUB_GAMES,
   type HubGameId,
-  type HubGameMeta,
 } from './lib/games.ts';
 import {
   arcadeLevelFromXp,
@@ -15,7 +14,6 @@ import {
   type JorjiProfileRow,
 } from './lib/supabase.ts';
 import {
-  bindTelegramBackButton,
   initHubTelegram,
   shareHubInvite,
   triggerHaptic,
@@ -38,13 +36,9 @@ export function App() {
   const [profile, setProfile] = useState<JorjiProfileRow | null>(null);
   const [leaderboard, setLeaderboard] = useState<JorjiProfileRow[]>([]);
   const [lbLoading, setLbLoading] = useState(false);
-
-  const [activeGame, setActiveGame] = useState<{
-    game: HubGameMeta;
-    roomCode: string | null;
-  } | null>(() => {
+  const [launchingGameTitle, setLaunchingGameTitle] = useState<string | null>(() => {
     const initial = getHubGame(boot.initialGame);
-    return initial ? { game: initial, roomCode: boot.initialRoomCode } : null;
+    return initial ? initial.title : null;
   });
 
   const refreshProfile = useCallback(
@@ -91,37 +85,39 @@ export function App() {
     };
   }, [tab, lbBoard]);
 
-  const closeGame = useCallback(() => {
-    triggerHaptic('light');
-    setActiveGame(null);
-    void refreshProfile();
-  }, [refreshProfile]);
-
-  // Native Telegram BackButton returns seamlessly from embedded game to JorjiGame Hub!
+  // If deep-linked directly to a game (?game=timber-rush&room=...), navigate directly (zero iframe!)
   useEffect(() => {
-    return bindTelegramBackButton(Boolean(activeGame), closeGame);
-  }, [activeGame, closeGame]);
-
-  // Listen for postMessage updates from embedded games (Timber Rush / Blocade)
-  useEffect(() => {
-    const onMessage = (ev: MessageEvent) => {
-      const payload = ev.data as { type?: string } | null;
-      if (!payload || typeof payload !== 'object') return;
-      if (payload.type === 'jorji:profile-updated') {
-        void refreshProfile();
-      } else if (payload.type === 'jorji:exit-hub') {
-        closeGame();
-      }
-    };
-    window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
-  }, [refreshProfile, closeGame]);
+    const initial = getHubGame(boot.initialGame);
+    if (!initial) return;
+    const targetUrl = buildGameLaunchUrl({
+      game: initial,
+      roomCode: boot.initialRoomCode,
+      identity: {
+        displayName: boot.user?.displayName || displayName,
+        telegramId: boot.user?.telegramId ?? null,
+        username: boot.user?.username ?? null,
+        avatarUrl: boot.user?.avatarUrl ?? null,
+      },
+    });
+    window.location.replace(targetUrl);
+  }, [boot, displayName]);
 
   const launchGame = (gameId: HubGameId) => {
     const meta = getHubGame(gameId);
     if (!meta) return;
     triggerHaptic('medium');
-    setActiveGame({ game: meta, roomCode: null });
+    setLaunchingGameTitle(meta.title);
+    const targetUrl = buildGameLaunchUrl({
+      game: meta,
+      roomCode: null,
+      identity: {
+        displayName,
+        telegramId: boot.user?.telegramId ?? profile?.telegram_id ?? null,
+        username: boot.user?.username ?? profile?.username ?? null,
+        avatarUrl: boot.user?.avatarUrl ?? profile?.avatar_url ?? null,
+      },
+    });
+    window.location.assign(targetUrl);
   };
 
   const handleSaveNickname = async () => {
@@ -143,19 +139,14 @@ export function App() {
   const levelInfo = arcadeLevelFromXp(profile?.global_xp ?? 0);
   const avatarSrc = boot.user?.avatarUrl || profile?.avatar_url || '/george-avatar.jpg';
 
-  const embeddedUrl = useMemo(() => {
-    if (!activeGame) return null;
-    return buildEmbeddedGameUrl({
-      game: activeGame.game,
-      roomCode: activeGame.roomCode,
-      identity: {
-        displayName,
-        telegramId: boot.user?.telegramId ?? profile?.telegram_id ?? null,
-        username: boot.user?.username ?? profile?.username ?? null,
-        avatarUrl: boot.user?.avatarUrl ?? profile?.avatar_url ?? null,
-      },
-    });
-  }, [activeGame, displayName, boot.user, profile]);
+  if (launchingGameTitle) {
+    return (
+      <div className="hub-shell" style={{ alignItems: 'center', justifyContent: 'center', gap: 12 }}>
+        <img src="/george-avatar.jpg" alt="JorjiGame" className="brand-avatar" style={{ width: 64, height: 64, borderRadius: 20 }} />
+        <div className="brand-title">Membuka {launchingGameTitle}...</div>
+      </div>
+    );
+  }
 
   return (
     <div className="hub-shell">
@@ -541,35 +532,6 @@ export function App() {
           </button>
         ))}
       </nav>
-
-      {/* Seamless Full-Screen Embedded Game Overlay */}
-      <AnimatePresence>
-        {activeGame && embeddedUrl && (
-          <motion.div
-            className="game-frame-overlay"
-            initial={{ opacity: 0, scale: 0.97 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.98 }}
-            transition={{ duration: 0.2 }}
-          >
-            {!boot.isTelegram && (
-              <button
-                type="button"
-                className="floating-hub-back"
-                onClick={closeGame}
-              >
-                ◀ JorjiGame Hub
-              </button>
-            )}
-            <iframe
-              src={embeddedUrl}
-              title={activeGame.game.title}
-              className="game-iframe"
-              allow="autoplay; clipboard-write"
-            />
-          </motion.div>
-        )}
-      </AnimatePresence>
     </div>
   );
 }

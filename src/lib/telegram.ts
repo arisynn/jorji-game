@@ -124,6 +124,30 @@ export function initHubTelegram(): HubBootRoute {
         username: u.username ?? null,
         avatarUrl: u.photo_url ?? null,
       };
+      try {
+        sessionStorage.setItem('jorji_tg_user', JSON.stringify(user));
+      } catch {}
+    }
+  }
+
+  // Restore forwarded or cached Telegram user when returning from a game
+  if (!user) {
+    const qTgId = params.get('hub_tg_id');
+    if (qTgId && /^\d+$/.test(qTgId)) {
+      user = {
+        telegramId: Number(qTgId),
+        displayName: (params.get('hub_name') || params.get('hub_user') || `TG-${qTgId}`).slice(0, 24),
+        username: params.get('hub_user') || null,
+        avatarUrl: params.get('hub_avatar') || null,
+      };
+      try {
+        sessionStorage.setItem('jorji_tg_user', JSON.stringify(user));
+      } catch {}
+    } else {
+      try {
+        const cached = sessionStorage.getItem('jorji_tg_user');
+        if (cached) user = JSON.parse(cached) as TelegramUserProfile;
+      } catch {}
     }
   }
 

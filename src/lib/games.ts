@@ -9,7 +9,6 @@ export interface HubGameMeta {
   accent: string;
   accentLight: string;
   tags: string[];
-  comingSoon?: boolean;
 }
 
 const TIMBER_URL = (
@@ -48,7 +47,7 @@ export function getHubGame(id: string | null | undefined): HubGameMeta | null {
   return HUB_GAMES.find((g) => g.id === id) ?? null;
 }
 
-export function buildEmbeddedGameUrl(params: {
+export function buildGameLaunchUrl(params: {
   game: HubGameMeta;
   roomCode?: string | null;
   identity: {
@@ -59,7 +58,12 @@ export function buildEmbeddedGameUrl(params: {
   };
 }): string {
   const url = new URL(params.game.baseUrl);
-  url.searchParams.set('hub', '1');
+  const hubOrigin =
+    typeof window !== 'undefined' && window.location.origin
+      ? window.location.origin
+      : 'https://jorji-game.vercel.app';
+
+  url.searchParams.set('hub', hubOrigin);
   if (params.roomCode) {
     url.searchParams.set('room', params.roomCode.toUpperCase());
   }
