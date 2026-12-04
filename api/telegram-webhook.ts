@@ -19,7 +19,6 @@ interface TelegramUpdate {
   };
 }
 
-let cachedHasMainApp: { value: boolean; checkedAt: number } | null = null;
 
 function generateRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -58,31 +57,25 @@ async function telegramApi(
 }
 
 /**
- * Checks if BotFather Main Mini App is enabled so inline buttons automatically
- * use Direct Link Mini App (`?startapp=`) — opening the game straight inside
- * any group/chat just like @gamee without bouncing through bot PM!
+ * Checks if BotFather Main Mini App is enabled (`has_main_web_app` or `/newapp` short name).
  */
 async function hasDirectMiniApp(botToken: string): Promise<boolean> {
   if (APP_SHORT_NAME) return true;
-  const now = Date.now();
-  if (cachedHasMainApp && now - cachedHasMainApp.checkedAt < 60_000) {
-    return cachedHasMainApp.value;
-  }
   const res = await telegramApi(botToken, 'getMe');
   const result = res.data.result as { has_main_web_app?: boolean } | undefined;
-  const val = Boolean(result?.has_main_web_app);
-  cachedHasMainApp = { value: val, checkedAt: now };
-  return val;
+  return Boolean(result?.has_main_web_app);
 }
 
-function buildMiniAppUrl(payload: string, useDirectStartApp: boolean): string {
+/**
+ * Always emits Direct Link Mini App URL (`?startapp=`) so inline buttons open
+ * the Mini App straight inside any chat (`◻` icon) once Main Mini App or `/newapp`
+ * is enabled in BotFather, avoiding bot-PM `?start=` fallback.
+ */
+function buildMiniAppUrl(payload: string): string {
   if (APP_SHORT_NAME) {
     return `https://t.me/${BOT_USERNAME}/${APP_SHORT_NAME}?startapp=${payload}`;
   }
-  if (useDirectStartApp) {
-    return `https://t.me/${BOT_USERNAME}?startapp=${payload}`;
-  }
-  return `https://t.me/${BOT_USERNAME}?start=${payload}`;
+  return `https://t.me/${BOT_USERNAME}?startapp=${payload}`;
 }
 
 async function handleInlineQuery(
@@ -94,7 +87,6 @@ async function handleInlineQuery(
   const customCode = rawQuery ? extractRoomCode(rawQuery) : null;
   const timberCode = customCode ?? generateRoomCode();
   const blocadeCode = customCode ?? generateRoomCode();
-  const direct = await hasDirectMiniApp(botToken);
 
   const cards = [
     {
@@ -114,8 +106,8 @@ async function handleInlineQuery(
         reply_markup: {
           inline_keyboard: [
             [
-              { text: '🕹 Main', url: buildMiniAppUrl('timber', direct) },
-              { text: '⚔️ Duel 1v1', url: buildMiniAppUrl(`timber_${timberCode}`, direct) },
+              { text: '🕹 Main', url: buildMiniAppUrl('timber') },
+              { text: '⚔️ Duel 1v1', url: buildMiniAppUrl(`timber_${timberCode}`) },
             ],
           ],
         },
@@ -138,8 +130,8 @@ async function handleInlineQuery(
         reply_markup: {
           inline_keyboard: [
             [
-              { text: '🕹 Main', url: buildMiniAppUrl('blocade', direct) },
-              { text: '⚔️ Duel 1v1', url: buildMiniAppUrl(`blocade_${blocadeCode}`, direct) },
+              { text: '🕹 Main', url: buildMiniAppUrl('blocade') },
+              { text: '⚔️ Duel 1v1', url: buildMiniAppUrl(`blocade_${blocadeCode}`) },
             ],
           ],
         },
@@ -160,8 +152,8 @@ async function handleInlineQuery(
         reply_markup: {
           inline_keyboard: [
             [
-              { text: '🎮 Buka Hub', url: buildMiniAppUrl('hub', direct) },
-              { text: '🏆 Ranking', url: buildMiniAppUrl('leaderboard', direct) },
+              { text: '🎮 Buka Hub', url: buildMiniAppUrl('hub') },
+              { text: '🏆 Ranking', url: buildMiniAppUrl('leaderboard') },
             ],
           ],
         },
@@ -181,7 +173,7 @@ async function handleInlineQuery(
     is_personal: true,
     button: {
       text: '🎮 Buka JorjiGame',
-      start_parameter: 'hub',
+      web_app: { url: HUB_URL },
     },
   });
 
