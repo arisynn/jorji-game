@@ -1,8 +1,10 @@
 const HUB_URL = (process.env.JORJI_HUB_URL || 'https://jorji-game.vercel.app').replace(/\/$/, '');
 const BOT_USERNAME = (process.env.VITE_TELEGRAM_BOT_USERNAME || 'JorjiGameBot').replace(/^@/, '').trim();
 const APP_SHORT_NAME = (process.env.VITE_TELEGRAM_APP_SHORT_NAME || '').trim();
-const HUB_THUMB = `${HUB_URL}/george-avatar.jpg`;
-const TIMBER_THUMB = `${HUB_URL}/assets/timber-avatar.png`;
+
+const BANNER_TIMBER = `${HUB_URL}/assets/card-timber.jpg`;
+const BANNER_BLOCADE = `${HUB_URL}/assets/card-blocade.jpg`;
+const BANNER_HUB = `${HUB_URL}/assets/card-hub.jpg`;
 
 interface TelegramUpdate {
   message?: {
@@ -16,6 +18,8 @@ interface TelegramUpdate {
     query: string;
   };
 }
+
+let cachedHasMainApp: { value: boolean; checkedAt: number } | null = null;
 
 function generateRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -31,13 +35,6 @@ function extractRoomCode(raw: string): string | null {
   return /^[A-Z0-9]{4,8}$/.test(cleaned) ? cleaned : null;
 }
 
-function buildBotLaunchUrl(payload: string): string {
-  if (APP_SHORT_NAME) {
-    return `https://t.me/${BOT_USERNAME}/${APP_SHORT_NAME}?startapp=${payload}`;
-  }
-  return `https://t.me/${BOT_USERNAME}?start=${payload}`;
-}
-
 function escapeHtml(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
@@ -45,19 +42,47 @@ function escapeHtml(text: string): string {
 async function telegramApi(
   botToken: string,
   method: string,
-  body: unknown,
-): Promise<{ ok: boolean; data: unknown }> {
+  body?: unknown,
+): Promise<{ ok: boolean; data: Record<string, unknown> }> {
   const res = await fetch(`https://api.telegram.org/bot${botToken}/${method}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    body: body ? JSON.stringify(body) : '{}',
   });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok || !(data as { ok?: boolean }).ok) {
+  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok || !data.ok) {
     console.error(`[telegramApi] ${method} failed (${res.status}):`, JSON.stringify(data));
     return { ok: false, data };
   }
   return { ok: true, data };
+}
+
+/**
+ * Checks if BotFather Main Mini App is enabled so inline buttons automatically
+ * use Direct Link Mini App (`?startapp=`) — opening the game straight inside
+ * any group/chat just like @gamee without bouncing through bot PM!
+ */
+async function hasDirectMiniApp(botToken: string): Promise<boolean> {
+  if (APP_SHORT_NAME) return true;
+  const now = Date.now();
+  if (cachedHasMainApp && now - cachedHasMainApp.checkedAt < 60_000) {
+    return cachedHasMainApp.value;
+  }
+  const res = await telegramApi(botToken, 'getMe');
+  const result = res.data.result as { has_main_web_app?: boolean } | undefined;
+  const val = Boolean(result?.has_main_web_app);
+  cachedHasMainApp = { value: val, checkedAt: now };
+  return val;
+}
+
+function buildMiniAppUrl(payload: string, useDirectStartApp: boolean): string {
+  if (APP_SHORT_NAME) {
+    return `https://t.me/${BOT_USERNAME}/${APP_SHORT_NAME}?startapp=${payload}`;
+  }
+  if (useDirectStartApp) {
+    return `https://t.me/${BOT_USERNAME}?startapp=${payload}`;
+  }
+  return `https://t.me/${BOT_USERNAME}?start=${payload}`;
 }
 
 async function handleInlineQuery(
@@ -66,130 +91,101 @@ async function handleInlineQuery(
 ): Promise<void> {
   const rawQuery = (inlineQuery.query || '').trim();
   const q = rawQuery.toLowerCase();
-  const senderName = escapeHtml((inlineQuery.from?.first_name || 'Player').slice(0, 24));
   const customCode = rawQuery ? extractRoomCode(rawQuery) : null;
   const timberCode = customCode ?? generateRoomCode();
   const blocadeCode = customCode ?? generateRoomCode();
+  const direct = await hasDirectMiniApp(botToken);
 
-  const allCards = [
+  const cards = [
     {
-      keywords: ['timber', 'lumber', 'pohon', 'kayu', 'chainsaw', 'duel', '1v1', 'play', 'main'],
+      keywords: ['timber', 'lumber', 'pohon', 'kayu', 'chainsaw', 'duel', '1v1', 'main', 'play'],
       result: {
-        type: 'article',
-        id: `timber-duel-${timberCode}-${Date.now()}`,
-        title: `🪓 Tantang Duel 1v1 TIMBER RUSH (Room ${timberCode})`,
-        description:
-          'Adu cepat tebang pohon 1v1 dengan ranting & batang identik! Kumpulkan XP & Jorji Coins.',
-        thumbnail_url: TIMBER_THUMB,
-        thumbnail_width: 256,
-        thumbnail_height: 256,
-        input_message_content: {
-          message_text:
-            `🪓 <b>${senderName} menantang duel TIMBER RUSH!</b>\n\n` +
-            `🌲 Retro 16-Bit Pixel Lumberjack · Pohon & ranting identik!\n` +
-            `🔑 Room: <code>${timberCode}</code>\n` +
-            `⚡ Tap tombol di bawah untuk langsung masuk arena <b>3-2-1 CHOP!</b>`,
-          parse_mode: 'HTML',
-        },
+        type: 'photo',
+        id: `timber-${timberCode}-${Date.now()}`,
+        photo_url: BANNER_TIMBER,
+        thumbnail_url: BANNER_TIMBER,
+        photo_width: 960,
+        photo_height: 640,
+        title: 'Timber Rush',
+        description: customCode ? `Duel Room ${timberCode}` : 'Solo & Duel 1v1',
+        caption: customCode
+          ? `Duel Timber Rush · Room ${timberCode}`
+          : 'Kalahkan aku di Timber Rush',
         reply_markup: {
           inline_keyboard: [
-            [{ text: `🪓 Terima Duel (Room ${timberCode})`, url: buildBotLaunchUrl(`timber_${timberCode}`) }],
-            [{ text: '🌐 Buka Cepat di Browser', url: `${HUB_URL}/?game=timber-rush&room=${timberCode}` }],
+            [
+              { text: '🕹 Main', url: buildMiniAppUrl('timber', direct) },
+              { text: '⚔️ Duel 1v1', url: buildMiniAppUrl(`timber_${timberCode}`, direct) },
+            ],
           ],
         },
       },
     },
     {
-      keywords: ['blocade', 'maze', 'tembok', 'quoridor', 'duel', '1v1', 'play', 'main'],
+      keywords: ['blocade', 'maze', 'tembok', 'quoridor', 'duel', '1v1', 'main', 'play'],
       result: {
-        type: 'article',
-        id: `blocade-duel-${blocadeCode}-${Date.now()}`,
-        title: `⚔️ Tantang Duel 1v1 BLOCADE (Room ${blocadeCode})`,
-        description:
-          'Papan 9×9 Cozy Tactical Maze Duel — pasang tembok & kunci jalur lawan untuk +120 XP!',
-        thumbnail_url: HUB_THUMB,
-        thumbnail_width: 512,
-        thumbnail_height: 512,
-        input_message_content: {
-          message_text:
-            `⚔️ <b>${senderName} menantang duel BLOCADE!</b>\n\n` +
-            `🎯 Papan 9×9 Cozy Pastel Maze Duel\n` +
-            `🔑 Room: <code>${blocadeCode}</code>\n` +
-            `⏱️ Tap tombol di bawah untuk langsung masuk arena (<b>3-2-1 PLAY!</b>)!`,
-          parse_mode: 'HTML',
-        },
+        type: 'photo',
+        id: `blocade-${blocadeCode}-${Date.now()}`,
+        photo_url: BANNER_BLOCADE,
+        thumbnail_url: BANNER_BLOCADE,
+        photo_width: 960,
+        photo_height: 640,
+        title: 'Blocade',
+        description: customCode ? `Duel Room ${blocadeCode}` : '9×9 Tactical Maze Duel',
+        caption: customCode
+          ? `Duel Blocade · Room ${blocadeCode}`
+          : 'Kalahkan aku di Blocade',
         reply_markup: {
           inline_keyboard: [
-            [{ text: `⚔️ Terima Duel (Room ${blocadeCode})`, url: buildBotLaunchUrl(`blocade_${blocadeCode}`) }],
-            [{ text: '🌐 Buka Cepat di Browser', url: `${HUB_URL}/?game=blocade&room=${blocadeCode}` }],
+            [
+              { text: '🕹 Main', url: buildMiniAppUrl('blocade', direct) },
+              { text: '⚔️ Duel 1v1', url: buildMiniAppUrl(`blocade_${blocadeCode}`, direct) },
+            ],
           ],
         },
       },
     },
     {
-      keywords: ['hub', 'arcade', 'game', 'jorji', 'menu', 'play', 'main', 'all'],
+      keywords: ['hub', 'arcade', 'jorji', 'rank', 'leaderboard', 'all', 'game'],
       result: {
-        type: 'article',
+        type: 'photo',
         id: `hub-${Date.now()}`,
-        title: '🎮 Buka JorjiGame Arcade Hub (Semua Game)',
-        description:
-          'Mainkan TIMBER RUSH, BLOCADE & lainnya dalam 1 akun Telegram, 1 dompet Jorji Coins & XP global!',
-        thumbnail_url: HUB_THUMB,
-        thumbnail_width: 512,
-        thumbnail_height: 512,
-        input_message_content: {
-          message_text:
-            `🎮 <b>JorjiGame — Telegram Mini Arcade Hub</b>\n\n` +
-            `🪓 <b>TIMBER RUSH</b> — Tebang pohon cepat, Chainsaw Fever & skin dunia\n` +
-            `⚔️ <b>BLOCADE</b> — Duel labirin taktis 9×9 lawan teman & AI\n` +
-            `🏆 1 Akun Telegram · 1 Dompet <b>Jorji Coins</b> · <b>Global Arcade XP</b>!`,
-          parse_mode: 'HTML',
-        },
+        photo_url: BANNER_HUB,
+        thumbnail_url: BANNER_HUB,
+        photo_width: 960,
+        photo_height: 640,
+        title: 'JorjiGame Hub',
+        description: 'Semua game & ranking global',
+        caption: 'Main bareng di JorjiGame',
         reply_markup: {
-          inline_keyboard: [[{ text: '🎮 Buka JorjiGame Hub', url: buildBotLaunchUrl('hub') }]],
-        },
-      },
-    },
-    {
-      keywords: ['leaderboard', 'rank', 'top', 'xp', 'juara', 'skor'],
-      result: {
-        type: 'article',
-        id: `leaderboard-${Date.now()}`,
-        title: '🏆 Global Arcade Leaderboard — JorjiGame',
-        description: 'Cek peringkat pemain #1 di seluruh game JorjiGame (Total XP, Timber Rush & Blocade)!',
-        thumbnail_url: HUB_THUMB,
-        thumbnail_width: 512,
-        thumbnail_height: 512,
-        input_message_content: {
-          message_text:
-            `🏆 <b>JorjiGame Global Arcade Leaderboard</b>\n\n` +
-            `Siapa raja arcade nomor #1 hari ini? Cek peringkat Total XP lintas semua game!`,
-          parse_mode: 'HTML',
-        },
-        reply_markup: {
-          inline_keyboard: [[{ text: '🏆 Lihat Peringkat Global', url: buildBotLaunchUrl('leaderboard') }]],
+          inline_keyboard: [
+            [
+              { text: '🎮 Buka Hub', url: buildMiniAppUrl('hub', direct) },
+              { text: '🏆 Ranking', url: buildMiniAppUrl('leaderboard', direct) },
+            ],
+          ],
         },
       },
     },
   ];
 
   const matched = q
-    ? allCards.filter((c) => customCode !== null || c.keywords.some((k) => k.includes(q) || q.includes(k)))
-    : allCards;
-  const results = (matched.length > 0 ? matched : allCards).map((c) => c.result);
+    ? cards.filter((c) => customCode !== null || c.keywords.some((k) => k.includes(q) || q.includes(k)))
+    : cards;
+  const results = (matched.length > 0 ? matched : cards).map((c) => c.result);
 
-  const firstAttempt = await telegramApi(botToken, 'answerInlineQuery', {
+  const attempt = await telegramApi(botToken, 'answerInlineQuery', {
     inline_query_id: inlineQuery.id,
     results,
     cache_time: 1,
     is_personal: true,
     button: {
-      text: '🎮 Buka JorjiGame Arcade Hub',
+      text: '🎮 Buka JorjiGame',
       start_parameter: 'hub',
     },
   });
 
-  if (!firstAttempt.ok) {
+  if (!attempt.ok) {
     await telegramApi(botToken, 'answerInlineQuery', {
       inline_query_id: inlineQuery.id,
       results,
@@ -200,6 +196,8 @@ async function handleInlineQuery(
 }
 
 export async function GET(): Promise<Response> {
+  const botToken = process.env.TELEGRAM_BOT_TOKEN;
+  const directReady = botToken ? await hasDirectMiniApp(botToken) : false;
   return new Response(
     JSON.stringify({
       ok: true,
@@ -207,6 +205,7 @@ export async function GET(): Promise<Response> {
       hub: 'JorjiGame',
       games: ['timber-rush', 'blocade'],
       inlineReady: true,
+      directMiniAppReady: directReady,
     }),
     {
       status: 200,
@@ -241,20 +240,14 @@ export async function POST(request: Request): Promise<Response> {
 
     if (update.inline_query) {
       await handleInlineQuery(botToken, update.inline_query);
-      return new Response(JSON.stringify({ ok: true }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
     }
 
     const msg = update.message;
     const chatId = msg?.chat?.id;
     const text = (msg?.text || '').trim();
     if (!chatId || !text) {
-      return new Response(JSON.stringify({ ok: true }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
     }
 
     const firstName = escapeHtml(msg?.from?.first_name || 'Player');
@@ -269,11 +262,11 @@ export async function POST(request: Request): Promise<Response> {
         if (code) {
           await telegramApi(botToken, 'sendMessage', {
             chat_id: chatId,
-            text: `🪓 <b>Duel TIMBER RUSH Menunggumu!</b>\n\nRoom: <code>${code}</code>\nAkun Telegram & profil JorjiGame-mu langsung terhubung!`,
+            text: `<b>Duel Timber Rush</b> · Room <code>${code}</code>`,
             parse_mode: 'HTML',
             reply_markup: {
               inline_keyboard: [
-                [{ text: `🪓 Langsung Duel (Room ${code})`, web_app: { url: `${HUB_URL}/?game=timber-rush&room=${code}` } }],
+                [{ text: '🕹 Main Sekarang', web_app: { url: `${HUB_URL}/?game=timber-rush&room=${code}` } }],
               ],
             },
           });
@@ -286,11 +279,11 @@ export async function POST(request: Request): Promise<Response> {
         if (code) {
           await telegramApi(botToken, 'sendMessage', {
             chat_id: chatId,
-            text: `⚔️ <b>Duel BLOCADE Menunggumu!</b>\n\nRoom: <code>${code}</code>\nMatch dimulai otomatis dengan countdown <b>3-2-1 PLAY!</b>`,
+            text: `<b>Duel Blocade</b> · Room <code>${code}</code>`,
             parse_mode: 'HTML',
             reply_markup: {
               inline_keyboard: [
-                [{ text: `⚔️ Langsung Duel (Room ${code})`, web_app: { url: `${HUB_URL}/?game=blocade&room=${code}` } }],
+                [{ text: '🕹 Main Sekarang', web_app: { url: `${HUB_URL}/?game=blocade&room=${code}` } }],
               ],
             },
           });
@@ -298,51 +291,52 @@ export async function POST(request: Request): Promise<Response> {
         }
       }
 
-      if (argLower === 'leaderboard') {
+      if (argLower === 'timber') {
         await telegramApi(botToken, 'sendMessage', {
           chat_id: chatId,
-          text: '🏆 Cek peringkat <b>Global Arcade XP</b> di seluruh game <b>JorjiGame</b>!',
+          text: '<b>Timber Rush</b> siap dimainkan.',
           parse_mode: 'HTML',
           reply_markup: {
-            inline_keyboard: [[{ text: '🏆 Buka Global Leaderboard', web_app: { url: `${HUB_URL}/?tab=leaderboard` } }]],
-          },
-        });
-      } else if (argLower === 'timber') {
-        await telegramApi(botToken, 'sendMessage', {
-          chat_id: chatId,
-          text: '🪓 Siap tebang pohon & patahkan dahan dengan Chainsaw? Gas main <b>TIMBER RUSH</b>!',
-          parse_mode: 'HTML',
-          reply_markup: {
-            inline_keyboard: [[{ text: '🪓 Main TIMBER RUSH', web_app: { url: `${HUB_URL}/?game=timber-rush` } }]],
+            inline_keyboard: [
+              [{ text: '🕹 Main Timber Rush', web_app: { url: `${HUB_URL}/?game=timber-rush` } }],
+            ],
           },
         });
       } else if (argLower === 'blocade') {
         await telegramApi(botToken, 'sendMessage', {
           chat_id: chatId,
-          text: '⚔️ Siap adu strategi tembok 9×9? Gas main <b>BLOCADE</b>!',
+          text: '<b>Blocade</b> siap dimainkan.',
           parse_mode: 'HTML',
           reply_markup: {
-            inline_keyboard: [[{ text: '⚔️ Main BLOCADE', web_app: { url: `${HUB_URL}/?game=blocade` } }]],
+            inline_keyboard: [
+              [{ text: '🕹 Main Blocade', web_app: { url: `${HUB_URL}/?game=blocade` } }],
+            ],
+          },
+        });
+      } else if (argLower === 'leaderboard') {
+        await telegramApi(botToken, 'sendMessage', {
+          chat_id: chatId,
+          text: '<b>JorjiGame Ranking</b>',
+          parse_mode: 'HTML',
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: '🏆 Lihat Ranking', web_app: { url: `${HUB_URL}/?tab=leaderboard` } }],
+            ],
           },
         });
       } else {
         await telegramApi(botToken, 'sendMessage', {
           chat_id: chatId,
-          text:
-            `👋 Halo <b>${firstName}</b>! Selamat datang di <b>JorjiGame Arcade Hub</b>.\n\n` +
-            `🎮 <b>1 Profil, Semua Game Terhubung!</b>\n` +
-            `• 🪓 <b>TIMBER RUSH</b> — Tebang cepat, Chainsaw Fever & 1v1 Online\n` +
-            `• ⚔️ <b>BLOCADE</b> — Duel labirin taktis 9×9\n\n` +
-            `Ketik <code>@${BOT_USERNAME}</code> di grup atau chat teman mana pun untuk kirim tantangan 1v1 instan!`,
+          text: `Halo <b>${firstName}</b>! Pilih game di <b>JorjiGame</b> atau ketik <code>@${BOT_USERNAME}</code> di chat mana pun.`,
           parse_mode: 'HTML',
           reply_markup: {
             inline_keyboard: [
-              [{ text: '🎮 Buka JorjiGame Hub', web_app: { url: HUB_URL } }],
+              [{ text: '🎮 Buka JorjiGame', web_app: { url: HUB_URL } }],
               [
-                { text: '🪓 TIMBER RUSH', web_app: { url: `${HUB_URL}/?game=timber-rush` } },
-                { text: '⚔️ BLOCADE', web_app: { url: `${HUB_URL}/?game=blocade` } },
+                { text: '🪓 Timber Rush', web_app: { url: `${HUB_URL}/?game=timber-rush` } },
+                { text: '⚔️ Blocade', web_app: { url: `${HUB_URL}/?game=blocade` } },
               ],
-              [{ text: '⚔️ Tantang Teman di Chat', switch_inline_query: 'duel' }],
+              [{ text: '🚀 Bagikan ke Chat', switch_inline_query: '' }],
             ],
           },
         });
@@ -350,14 +344,14 @@ export async function POST(request: Request): Promise<Response> {
     } else if (cmd === '/play') {
       await telegramApi(botToken, 'sendMessage', {
         chat_id: chatId,
-        text: '🎮 Pilih game favoritmu atau buka langsung <b>JorjiGame Hub</b>:',
+        text: '<b>JorjiGame Arcade</b>',
         parse_mode: 'HTML',
         reply_markup: {
           inline_keyboard: [
-            [{ text: '🎮 Buka JorjiGame Hub', web_app: { url: HUB_URL } }],
+            [{ text: '🎮 Buka Hub', web_app: { url: HUB_URL } }],
             [
-              { text: '🪓 TIMBER RUSH', web_app: { url: `${HUB_URL}/?game=timber-rush` } },
-              { text: '⚔️ BLOCADE', web_app: { url: `${HUB_URL}/?game=blocade` } },
+              { text: '🪓 Timber Rush', web_app: { url: `${HUB_URL}/?game=timber-rush` } },
+              { text: '⚔️ Blocade', web_app: { url: `${HUB_URL}/?game=blocade` } },
             ],
           ],
         },
@@ -365,34 +359,40 @@ export async function POST(request: Request): Promise<Response> {
     } else if (cmd === '/timber') {
       await telegramApi(botToken, 'sendMessage', {
         chat_id: chatId,
-        text: '🪓 Tebang pohon cepat & raih skor tinggi di <b>TIMBER RUSH</b>!',
+        text: '<b>Timber Rush</b>',
         parse_mode: 'HTML',
         reply_markup: {
           inline_keyboard: [
-            [{ text: '🪓 Main TIMBER RUSH', web_app: { url: `${HUB_URL}/?game=timber-rush` } }],
-            [{ text: '⚔️ Tantang Duel 1v1 di Chat', switch_inline_query: 'timber' }],
+            [
+              { text: '🕹 Main', web_app: { url: `${HUB_URL}/?game=timber-rush` } },
+              { text: '⚔️ Tantang', switch_inline_query: 'timber' },
+            ],
           ],
         },
       });
     } else if (cmd === '/blocade') {
       await telegramApi(botToken, 'sendMessage', {
         chat_id: chatId,
-        text: '⚔️ Adu taktik tembok di papan 9×9 <b>BLOCADE</b>!',
+        text: '<b>Blocade</b>',
         parse_mode: 'HTML',
         reply_markup: {
           inline_keyboard: [
-            [{ text: '⚔️ Main BLOCADE', web_app: { url: `${HUB_URL}/?game=blocade` } }],
-            [{ text: '⚔️ Tantang Duel 1v1 di Chat', switch_inline_query: 'blocade' }],
+            [
+              { text: '🕹 Main', web_app: { url: `${HUB_URL}/?game=blocade` } },
+              { text: '⚔️ Tantang', switch_inline_query: 'blocade' },
+            ],
           ],
         },
       });
     } else if (cmd === '/leaderboard') {
       await telegramApi(botToken, 'sendMessage', {
         chat_id: chatId,
-        text: '🏆 Lihat peringkat <b>Global Arcade XP</b> di seluruh game <b>JorjiGame</b>!',
+        text: '<b>Global Ranking</b>',
         parse_mode: 'HTML',
         reply_markup: {
-          inline_keyboard: [[{ text: '🏆 Global Leaderboard', web_app: { url: `${HUB_URL}/?tab=leaderboard` } }]],
+          inline_keyboard: [
+            [{ text: '🏆 Buka Ranking', web_app: { url: `${HUB_URL}/?tab=leaderboard` } }],
+          ],
         },
       });
     }
@@ -400,8 +400,5 @@ export async function POST(request: Request): Promise<Response> {
     // Always return 200 to Telegram
   }
 
-  return new Response(JSON.stringify({ ok: true }), {
-    status: 200,
-    headers: { 'Content-Type': 'application/json' },
-  });
+  return new Response(JSON.stringify({ ok: true }), { status: 200 });
 }
