@@ -230,7 +230,8 @@ export function triggerHaptic(kind: 'light' | 'medium' | 'select' | 'success'): 
 }
 
 export function shareHubInvite(botUsername = 'JorjiGameBot'): void {
-  const url = `https://t.me/${botUsername}`;
+  const shortName = (import.meta.env.VITE_TELEGRAM_APP_SHORT_NAME as string | undefined)?.trim();
+  const url = shortName ? `https://t.me/${botUsername}/${shortName}` : `https://t.me/${botUsername}`;
   const text = 'Main TIMBER RUSH & BLOCADE bareng di JorjiGame Arcade Hub! 1 akun, semua game terhubung:';
   const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`;
   const tg = getWebApp();
