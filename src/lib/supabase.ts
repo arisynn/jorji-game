@@ -1,0 +1,120 @@
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+const supabaseKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
+
+export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseKey);
+
+export const supabase: SupabaseClient | null = isSupabaseConfigured
+  ? createClient(supabaseUrl!, supabaseKey!, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+      },
+    })
+  : null;
+
+export interface JorjiProfileRow {
+  id: number;
+  user_id: string;
+  telegram_id: number | null;
+  display_name: string;
+  username: string | null;
+  avatar_url: string | null;
+  global_xp: number;
+  jorji_coins: number;
+  blocade_xp: number;
+  blocade_wins: number;
+  blocade_losses: number;
+  blocade_best_streak: number;
+  timber_xp: number;
+  timber_best_score: number;
+  timber_wins: number;
+  timber_losses: number;
+  timber_equipped_player: string;
+  timber_equipped_tree: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export function arcadeLevelFromXp(xp: number): {
+  level: number;
+  title: string;
+  currentInLevel: number;
+  neededForNext: number;
+  progressPct: number;
+} {
+  const safeXp = Math.max(0, Math.floor(xp));
+  const level = Math.floor(Math.sqrt(safeXp / 80)) + 1;
+  const floorXp = (level - 1) * (level - 1) * 80;
+  const nextXp = level * level * 80;
+  const neededForNext = Math.max(80, nextXp - floorXp);
+  const currentInLevel = safeXp - floorXp;
+  const progressPct = Math.min(100, Math.round((currentInLevel / neededForNext) * 100));
+
+  const title =
+    level >= 15
+      ? 'Arcade Mythic'
+      : level >= 10
+        ? 'Arcade Legend'
+        : level >= 6
+          ? 'Pro Challenger'
+          : level >= 4
+            ? 'Rising Star'
+            : level >= 2
+              ? 'Explorer'
+              : 'Rookie';
+
+  return { level, title, currentInLevel, neededForNext, progressPct };
+}
+
+export async function ensureSignedIn(): Promise<string> {
+  if (!supabase) throw new Error('Supabase belum dikonfigurasi.');
+  const { data: sessionData } = await supabase.auth.getSession();
+  if (sessionData.session?.user?.id) {
+    return sessionData.session.user.id;
+  }
+  const { data, error } = await supabase.auth.signInAnonymously();
+  if (error || !data.user?.id) {
+    throw new Error(error?.message || 'Gagal autentikasi anonymous.');
+  }
+  return data.user.id;
+}
+
+export async function syncJorjiProfile(identity: {
+  displayName: string;
+  telegramId?: number | null;
+  username?: string | null;
+  avatarUrl?: string | null;
+}): Promise<JorjiProfileRow | null> {
+  if (!supabase) return null;
+  await ensureSignedIn();
+  const { data, error } = await supabase.rpc('upsert_jorji_profile', {
+    p_display_name: identity.displayName.trim().slice(0, 32) || 'Player',
+    p_telegram_id: identity.telegramId ?? null,
+    p_username: identity.username ?? null,
+    p_avatar_url: identity.avatarUrl ?? null,
+  });
+  if (error || !data) return null;
+  return data as JorjiProfileRow;
+}
+
+export async function fetchHubLeaderboard(
+  board: 'global' | 'timber' | 'blocade',
+  limit = 25,
+): Promise<JorjiProfileRow[]> {
+  if (!supabase) return [];
+
+  let query = supabase.from('jorji_profiles').select('*');
+  if (board === 'timber') {
+    query = query.order('timber_best_score', { ascending: false }).order('timber_xp', { ascending: false });
+  } else if (board === 'blocade') {
+    query = query.order('blocade_xp', { ascending: false }).order('blocade_wins', { ascending: false });
+  } else {
+    query = query.order('global_xp', { ascending: false }).order('jorji_coins', { ascending: false });
+  }
+
+  const { data, error } = await query.limit(limit);
+  if (error || !data) return [];
+  return data as JorjiProfileRow[];
+}

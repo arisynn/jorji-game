@@ -1,0 +1,199 @@
+import type { HubGameId } from './games.ts';
+
+export interface TelegramUserProfile {
+  telegramId: number;
+  displayName: string;
+  username: string | null;
+  avatarUrl: string | null;
+}
+
+export interface HubBootRoute {
+  isTelegram: boolean;
+  user: TelegramUserProfile | null;
+  initialGame: HubGameId | null;
+  initialRoomCode: string | null;
+  initialTab: 'arcade' | 'leaderboard' | 'profile';
+}
+
+interface TelegramBackButton {
+  show?: () => void;
+  hide?: () => void;
+  onClick?: (cb: () => void) => void;
+  offClick?: (cb: () => void) => void;
+}
+
+interface TelegramWebAppInstance {
+  initData?: string;
+  initDataUnsafe?: {
+    start_param?: string;
+    user?: {
+      id: number;
+      first_name?: string;
+      last_name?: string;
+      username?: string;
+      photo_url?: string;
+    };
+  };
+  BackButton?: TelegramBackButton;
+  ready?: () => void;
+  expand?: () => void;
+  disableVerticalSwipes?: () => void;
+  setHeaderColor?: (color: string) => void;
+  setBackgroundColor?: (color: string) => void;
+  openTelegramLink?: (url: string) => void;
+  HapticFeedback?: {
+    impactOccurred?: (style: 'light' | 'medium' | 'heavy') => void;
+    notificationOccurred?: (type: 'error' | 'success' | 'warning') => void;
+    selectionChanged?: () => void;
+  };
+}
+
+declare global {
+  interface Window {
+    Telegram?: {
+      WebApp?: TelegramWebAppInstance;
+    };
+  }
+}
+
+function getWebApp(): TelegramWebAppInstance | null {
+  if (typeof window === 'undefined') return null;
+  const tg = window.Telegram?.WebApp;
+  if (!tg) return null;
+  if (tg.initData || tg.initDataUnsafe?.user || tg.initDataUnsafe?.start_param) {
+    return tg;
+  }
+  return null;
+}
+
+function parseStartParam(raw?: string | null): {
+  game: HubGameId | null;
+  room: string | null;
+  tab: 'arcade' | 'leaderboard' | 'profile';
+} {
+  if (!raw) return { game: null, room: null, tab: 'arcade' };
+  const trimmed = raw.trim();
+  const lower = trimmed.toLowerCase();
+
+  if (lower === 'leaderboard') return { game: null, room: null, tab: 'leaderboard' };
+  if (lower === 'profile') return { game: null, room: null, tab: 'profile' };
+  if (lower === 'timber' || lower === 'timber-rush') {
+    return { game: 'timber-rush', room: null, tab: 'arcade' };
+  }
+  if (lower === 'blocade') {
+    return { game: 'blocade', room: null, tab: 'arcade' };
+  }
+  if (lower.startsWith('timber_')) {
+    const code = trimmed.slice(7).toUpperCase();
+    return { game: 'timber-rush', room: /^[A-Z0-9]{4,8}$/.test(code) ? code : null, tab: 'arcade' };
+  }
+  if (lower.startsWith('blocade_')) {
+    const code = trimmed.slice(8).toUpperCase();
+    return { game: 'blocade', room: /^[A-Z0-9]{4,8}$/.test(code) ? code : null, tab: 'arcade' };
+  }
+  if (lower.startsWith('room_')) {
+    const code = trimmed.slice(5).toUpperCase();
+    return { game: 'blocade', room: /^[A-Z0-9]{4,8}$/.test(code) ? code : null, tab: 'arcade' };
+  }
+  return { game: null, room: null, tab: 'arcade' };
+}
+
+export function initHubTelegram(): HubBootRoute {
+  const tg = getWebApp();
+  const params = new URLSearchParams(window.location.search);
+
+  let user: TelegramUserProfile | null = null;
+
+  if (tg) {
+    try {
+      tg.ready?.();
+      tg.expand?.();
+      tg.disableVerticalSwipes?.();
+      tg.setHeaderColor?.('#FAF6F0');
+      tg.setBackgroundColor?.('#FAF6F0');
+    } catch {
+      // Ignore optional API mismatches
+    }
+
+    const u = tg.initDataUnsafe?.user;
+    if (u?.id) {
+      const fullName = [u.first_name, u.last_name].filter(Boolean).join(' ').trim();
+      user = {
+        telegramId: u.id,
+        displayName: (fullName || u.username || `TG-${u.id}`).slice(0, 24),
+        username: u.username ?? null,
+        avatarUrl: u.photo_url ?? null,
+      };
+    }
+  }
+
+  const fromStart = parseStartParam(
+    tg?.initDataUnsafe?.start_param || params.get('tgWebAppStartParam'),
+  );
+
+  const qGame = params.get('game');
+  const qRoom = params.get('room')?.trim().toUpperCase() || null;
+  const qTab = params.get('tab');
+
+  const initialGame: HubGameId | null =
+    qGame === 'timber-rush' || qGame === 'blocade' ? qGame : fromStart.game;
+  const initialRoomCode =
+    qRoom && /^[A-Z0-9]{4,8}$/.test(qRoom) ? qRoom : fromStart.room;
+  const initialTab =
+    qTab === 'leaderboard' || qTab === 'profile' ? qTab : fromStart.tab;
+
+  return {
+    isTelegram: Boolean(tg),
+    user,
+    initialGame,
+    initialRoomCode,
+    initialTab,
+  };
+}
+
+export function bindTelegramBackButton(visible: boolean, onBack: () => void): () => void {
+  const bb = getWebApp()?.BackButton;
+  if (!bb) return () => {};
+  try {
+    if (visible) {
+      bb.show?.();
+      bb.onClick?.(onBack);
+    } else {
+      bb.hide?.();
+    }
+  } catch {
+    // Ignore
+  }
+  return () => {
+    try {
+      bb.offClick?.(onBack);
+      bb.hide?.();
+    } catch {
+      // Ignore
+    }
+  };
+}
+
+export function triggerHaptic(kind: 'light' | 'medium' | 'select' | 'success'): void {
+  const hf = getWebApp()?.HapticFeedback;
+  if (!hf) return;
+  try {
+    if (kind === 'select') hf.selectionChanged?.();
+    else if (kind === 'success') hf.notificationOccurred?.('success');
+    else hf.impactOccurred?.(kind);
+  } catch {
+    // Ignore
+  }
+}
+
+export function shareHubInvite(botUsername = 'JorjiGameBot'): void {
+  const url = `https://t.me/${botUsername}`;
+  const text = 'Main TIMBER RUSH & BLOCADE bareng di JorjiGame Arcade Hub! 1 akun, semua game terhubung:';
+  const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`;
+  const tg = getWebApp();
+  if (tg?.openTelegramLink) {
+    tg.openTelegramLink(shareUrl);
+  } else {
+    window.open(shareUrl, '_blank', 'noopener,noreferrer');
+  }
+}
