@@ -77,11 +77,21 @@ export function arcadeLevelFromXp(xp: number): {
   return { level, title, currentInLevel, neededForNext, progressPct };
 }
 
-export async function ensureSignedIn(): Promise<string> {
+export async function ensureSignedIn(forceRefresh = false): Promise<string> {
   if (!supabase) throw new Error('Supabase belum dikonfigurasi.');
-  const { data: sessionData } = await supabase.auth.getSession();
-  if (sessionData.session?.user?.id) {
-    return sessionData.session.user.id;
+  if (!forceRefresh) {
+    const { data: sessionData } = await supabase.auth.getSession();
+    const expiresAt = sessionData.session?.expires_at ?? 0;
+    const isFresh = expiresAt === 0 || expiresAt * 1000 > Date.now() + 30_000;
+    if (sessionData.session?.user?.id && isFresh) {
+      return sessionData.session.user.id;
+    }
+  } else {
+    try {
+      await supabase.auth.signOut({ scope: 'local' });
+    } catch {
+      // Ignore local sign-out cleanup errors
+    }
   }
   const { data, error } = await supabase.auth.signInAnonymously();
   if (error || !data.user?.id) {
@@ -98,16 +108,41 @@ export async function syncJorjiProfile(identity: {
   hubKey?: string | null;
 }): Promise<JorjiProfileRow | null> {
   if (!supabase || !identity.telegramId) return null;
-  await ensureSignedIn();
-  const { data, error } = await supabase.rpc('upsert_jorji_profile', {
+
+  const rpcPayload = {
     p_display_name: identity.displayName.trim().slice(0, 32) || 'Player',
     p_telegram_id: identity.telegramId,
     p_username: identity.username ?? null,
     p_avatar_url: identity.avatarUrl ?? null,
     p_hub_key: identity.hubKey ?? null,
-  });
-  if (error || !data) return null;
-  return data as JorjiProfileRow;
+  };
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await ensureSignedIn(attempt > 0);
+      const { data, error } = await supabase.rpc('upsert_jorji_profile', rpcPayload);
+      if (!error && data) {
+        return data as JorjiProfileRow;
+      }
+      // Retry once with a fresh anonymous session if auth/JWT was stale
+      if (attempt === 0) continue;
+    } catch {
+      if (attempt === 0) continue;
+    }
+  }
+
+  // Fallback: direct read so existing Telegram profile still loads even if RPC write hiccups
+  try {
+    const { data } = await supabase
+      .from('jorji_profiles')
+      .select('*')
+      .eq('telegram_id', identity.telegramId)
+      .maybeSingle();
+    if (data) return data as JorjiProfileRow;
+  } catch {
+    // Ignore fallback error
+  }
+  return null;
 }
 
 export interface ReferralClaimResult {
@@ -128,14 +163,27 @@ export async function claimReferralCode(params: {
   if (!params.telegramId) {
     return { ok: false, error: 'Buka lewat Telegram @JorjiGameBot untuk klaim referral.' };
   }
-  await ensureSignedIn();
-  const { data, error } = await supabase.rpc('claim_jorji_referral', {
-    p_code: params.code.trim().toUpperCase(),
-    p_telegram_id: params.telegramId,
-    p_hub_key: params.hubKey ?? null,
-  });
-  if (error) return { ok: false, error: error.message };
-  return (data as ReferralClaimResult) ?? { ok: false, error: 'Gagal memproses kode referral.' };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await ensureSignedIn(attempt > 0);
+      const { data, error } = await supabase.rpc('claim_jorji_referral', {
+        p_code: params.code.trim().toUpperCase(),
+        p_telegram_id: params.telegramId,
+        p_hub_key: params.hubKey ?? null,
+      });
+      if (!error && data) {
+        return data as ReferralClaimResult;
+      }
+      if (attempt === 1) {
+        return { ok: false, error: error?.message || 'Gagal memproses kode referral.' };
+      }
+    } catch (err) {
+      if (attempt === 1) {
+        return { ok: false, error: err instanceof Error ? err.message : 'Gagal memproses kode referral.' };
+      }
+    }
+  }
+  return { ok: false, error: 'Gagal memproses kode referral.' };
 }
 
 export interface ParadoxeBoardRow {

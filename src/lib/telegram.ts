@@ -124,8 +124,68 @@ function parseStartParam(raw?: string | null): {
   return { game: null, room: null, refCode: null, tab: 'arcade' };
 }
 
+function parseInitDataString(rawInitData?: string | null): {
+  user: TelegramUserProfile | null;
+  startParam: string | null;
+} {
+  if (!rawInitData) return { user: null, startParam: null };
+  try {
+    const sp = new URLSearchParams(rawInitData);
+    const startParam = sp.get('start_param')?.trim() || null;
+    const userJson = sp.get('user');
+    if (!userJson) return { user: null, startParam };
+    const u = JSON.parse(userJson) as {
+      id?: number;
+      first_name?: string;
+      last_name?: string;
+      username?: string;
+      photo_url?: string;
+    };
+    if (!u?.id) return { user: null, startParam };
+    const fullName = [u.first_name, u.last_name].filter(Boolean).join(' ').trim();
+    return {
+      user: {
+        telegramId: Number(u.id),
+        displayName: (fullName || u.username || `TG-${u.id}`).slice(0, 24),
+        username: u.username ?? null,
+        avatarUrl: u.photo_url ?? null,
+      },
+      startParam,
+    };
+  } catch {
+    return { user: null, startParam: null };
+  }
+}
+
+function parseTelegramHash(): {
+  hasHashData: boolean;
+  user: TelegramUserProfile | null;
+  startParam: string | null;
+} {
+  if (typeof window === 'undefined' || !window.location.hash) {
+    return { hasHashData: false, user: null, startParam: null };
+  }
+  try {
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const rawData = hashParams.get('tgWebAppData');
+    const platform = hashParams.get('tgWebAppPlatform');
+    if (!rawData && !platform) {
+      return { hasHashData: false, user: null, startParam: null };
+    }
+    const parsed = parseInitDataString(rawData);
+    return {
+      hasHashData: true,
+      user: parsed.user,
+      startParam: parsed.startParam || hashParams.get('tgWebAppStartParam')?.trim() || null,
+    };
+  } catch {
+    return { hasHashData: false, user: null, startParam: null };
+  }
+}
+
 export function initHubTelegram(): HubBootRoute {
   const tg = getWebApp();
+  const hashFallback = parseTelegramHash();
   const params = new URLSearchParams(window.location.search);
 
   let user: TelegramUserProfile | null = null;
@@ -150,10 +210,20 @@ export function initHubTelegram(): HubBootRoute {
         username: u.username ?? null,
         avatarUrl: u.photo_url ?? null,
       };
-      try {
-        sessionStorage.setItem('jorji_tg_user', JSON.stringify(user));
-      } catch {}
+    } else if (tg.initData) {
+      user = parseInitDataString(tg.initData).user;
     }
+  }
+
+  // Direct #tgWebAppData hash fallback (resilient even if telegram-web-app.js is slow/blocked)
+  if (!user && hashFallback.user) {
+    user = hashFallback.user;
+  }
+
+  if (user) {
+    try {
+      sessionStorage.setItem('jorji_tg_user', JSON.stringify(user));
+    } catch {}
   }
 
   // Restore forwarded or cached Telegram user when returning from a game
@@ -202,6 +272,7 @@ export function initHubTelegram(): HubBootRoute {
 
   const rawStartParam = (
     tg?.initDataUnsafe?.start_param ||
+    hashFallback.startParam ||
     params.get('tgWebAppStartParam') ||
     ''
   ).trim();
@@ -233,7 +304,7 @@ export function initHubTelegram(): HubBootRoute {
     qTab === 'leaderboard' || qTab === 'profile' ? qTab : fromStart.tab;
 
   return {
-    isTelegram: Boolean(tg),
+    isTelegram: Boolean(tg || hashFallback.hasHashData || user?.telegramId),
     user,
     hubKey,
     rawStartParam: rawStartParam || null,

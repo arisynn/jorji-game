@@ -114,6 +114,33 @@ function IconPlay({ size = 13 }: { size?: number }) {
   );
 }
 
+const loadedAvatarUrls = new Set<string>();
+
+function profileCacheKey(telegramId?: number | null): string | null {
+  return telegramId ? `jorji_profile_cache_v1_${telegramId}` : null;
+}
+
+function readCachedProfile(telegramId?: number | null): JorjiProfileRow | null {
+  const key = profileCacheKey(telegramId);
+  if (!key) return null;
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as JorjiProfileRow;
+    return parsed && Number(parsed.telegram_id) === Number(telegramId) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedProfile(row: JorjiProfileRow | null): void {
+  const key = profileCacheKey(row?.telegram_id);
+  if (!key || !row) return;
+  try {
+    localStorage.setItem(key, JSON.stringify(row));
+  } catch {}
+}
+
 function AvatarImage({
   src,
   name,
@@ -125,12 +152,39 @@ function AvatarImage({
   size?: number;
   radius?: number;
 }) {
-  const [failed, setFailed] = useState(!src);
-  const [loaded, setLoaded] = useState(false);
+  const cleanSrc = src?.trim() || null;
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const [failed, setFailed] = useState(!cleanSrc);
+  const [loaded, setLoaded] = useState(() => Boolean(cleanSrc && loadedAvatarUrls.has(cleanSrc)));
+  const [retryCount, setRetryCount] = useState(0);
+
   useEffect(() => {
-    setFailed(!src);
-    setLoaded(false);
-  }, [src]);
+    if (!cleanSrc) {
+      setFailed(true);
+      setLoaded(false);
+      setRetryCount(0);
+      return;
+    }
+    setFailed(false);
+    setRetryCount(0);
+    if (loadedAvatarUrls.has(cleanSrc)) {
+      setLoaded(true);
+      return;
+    }
+    // Synchronously check Blink/WebView MemoryCache so cached images never get stuck at opacity: 0
+    const el = imgRef.current;
+    if (el && el.complete && el.naturalWidth > 2) {
+      loadedAvatarUrls.add(cleanSrc);
+      setLoaded(true);
+    } else {
+      setLoaded(false);
+    }
+  }, [cleanSrc]);
+
+  const effectiveSrc =
+    cleanSrc && retryCount > 0
+      ? `${cleanSrc}${cleanSrc.includes('?') ? '&' : '?'}r=${retryCount}`
+      : cleanSrc;
 
   return (
     <div
@@ -145,10 +199,13 @@ function AvatarImage({
       }}
     >
       <span>{(name || 'P').charAt(0).toUpperCase()}</span>
-      {!failed && src && (
+      {!failed && effectiveSrc && (
         <img
-          src={src}
+          ref={imgRef}
+          src={effectiveSrc}
           alt=""
+          referrerPolicy="no-referrer"
+          decoding="async"
           style={{
             position: 'absolute',
             inset: 0,
@@ -156,16 +213,23 @@ function AvatarImage({
             height: '100%',
             objectFit: 'cover',
             opacity: loaded ? 1 : 0,
-            transition: 'opacity 0.2s ease',
+            transition: loaded ? 'opacity 0.18s ease' : 'none',
           }}
           onLoad={(e) => {
             if (e.currentTarget.naturalWidth <= 2) {
               setFailed(true);
             } else {
+              if (cleanSrc) loadedAvatarUrls.add(cleanSrc);
               setLoaded(true);
             }
           }}
-          onError={() => setFailed(true)}
+          onError={() => {
+            if (retryCount < 1) {
+              window.setTimeout(() => setRetryCount((c) => c + 1), 1400);
+            } else {
+              setFailed(true);
+            }
+          }}
         />
       )}
     </div>
@@ -175,21 +239,30 @@ function AvatarImage({
 export function App() {
   const boot = useMemo(() => initHubTelegram(), []);
 
+  const initialCachedProfile = useMemo(
+    () => readCachedProfile(boot.user?.telegramId),
+    [boot.user?.telegramId],
+  );
+
   const [tab, setTab] = useState<'arcade' | 'leaderboard' | 'profile'>(boot.initialTab);
   const [arcadeCategory, setArcadeCategory] = useState<'all' | 'arcade' | 'strategy' | 'puzzle'>('all');
   const [lbBoard, setLbBoard] = useState<'global' | 'timber' | 'blocade' | 'paradoxe'>('global');
   const [paradoxeSubBoard, setParadoxeSubBoard] = useState<'paradox' | 'mirror'>('paradox');
   const [displayName, setDisplayName] = useState(
-    boot.user?.displayName || localStorage.getItem(NAME_STORAGE_KEY) || 'Player',
+    initialCachedProfile?.display_name || boot.user?.displayName || localStorage.getItem(NAME_STORAGE_KEY) || 'Player',
   );
   const [nameDraft, setNameDraft] = useState(displayName);
   const [savingName, setSavingName] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
 
-  const [profile, setProfile] = useState<JorjiProfileRow | null>(null);
+  const [profile, setProfile] = useState<JorjiProfileRow | null>(initialCachedProfile);
+  const [profileLoading, setProfileLoading] = useState(Boolean(boot.user?.telegramId) && !initialCachedProfile);
+  const [profileError, setProfileError] = useState(false);
   const [leaderboard, setLeaderboard] = useState<JorjiProfileRow[]>([]);
   const [paradoxeBoard, setParadoxeBoard] = useState<ParadoxeBoardRow[]>([]);
   const [lbLoading, setLbLoading] = useState(false);
+  const lbCacheRef = useRef<Partial<Record<'global' | 'timber' | 'blocade', JorjiProfileRow[]>>>({});
+  const pxCacheRef = useRef<Partial<Record<'paradox' | 'mirror', ParadoxeBoardRow[]>>>({});
   const [launchingGameTitle, setLaunchingGameTitle] = useState<string | null>(() => {
     const initial = getHubGame(boot.initialGame);
     return initial ? initial.title : null;
@@ -210,24 +283,36 @@ export function App() {
 
   const refreshProfile = useCallback(
     async (customName?: string) => {
-      if (!isSupabaseConfigured) return null;
-      const nameToUse = (customName ?? displayName).trim() || 'Player';
-      const synced = await syncJorjiProfile({
-        displayName: nameToUse,
-        telegramId: boot.user?.telegramId ?? null,
-        username: boot.user?.username ?? null,
-        avatarUrl: boot.user?.avatarUrl ?? null,
-        hubKey: boot.hubKey,
-      });
-      if (synced) {
-        setProfile(synced);
-        setDisplayName(synced.display_name);
-        setNameDraft(synced.display_name);
-        try {
-          localStorage.setItem(NAME_STORAGE_KEY, synced.display_name);
-        } catch {}
+      if (!isSupabaseConfigured || !boot.user?.telegramId) return null;
+      setProfileLoading(true);
+      setProfileError(false);
+      try {
+        const nameToUse = (customName ?? displayName).trim() || boot.user.displayName || 'Player';
+        const synced = await syncJorjiProfile({
+          displayName: nameToUse,
+          telegramId: boot.user.telegramId,
+          username: boot.user.username ?? null,
+          avatarUrl: boot.user.avatarUrl ?? null,
+          hubKey: boot.hubKey,
+        });
+        if (synced) {
+          setProfile(synced);
+          writeCachedProfile(synced);
+          setDisplayName(synced.display_name);
+          setNameDraft(synced.display_name);
+          try {
+            localStorage.setItem(NAME_STORAGE_KEY, synced.display_name);
+          } catch {}
+          return synced;
+        }
+        setProfileError(true);
+        return null;
+      } catch {
+        setProfileError(true);
+        return null;
+      } finally {
+        setProfileLoading(false);
       }
-      return synced;
     },
     [boot.user, boot.hubKey, displayName],
   );
@@ -235,6 +320,13 @@ export function App() {
   useEffect(() => {
     void refreshProfile();
   }, []);
+
+  // Auto-retry profile load when user opens Profil tab if previous sync failed
+  useEffect(() => {
+    if (tab === 'profile' && boot.user?.telegramId && !profile && !profileLoading) {
+      void refreshProfile();
+    }
+  }, [tab, boot.user?.telegramId, profile, profileLoading, refreshProfile]);
 
   // Auto-claim referral deep link (?startapp=ref_CODE or ?ref=CODE) once profile loads
   useEffect(() => {
@@ -253,6 +345,7 @@ export function App() {
         });
         if (res.ok && res.profile) {
           setProfile(res.profile);
+          writeCachedProfile(res.profile);
           setRefInput('');
           const msg = `Bonus +${res.coins_awarded ?? 100} Jorji Coins dari undangan ${res.referrer_name}!`;
           setRefFeedback({ kind: 'ok', text: msg });
@@ -270,18 +363,33 @@ export function App() {
   useEffect(() => {
     if (tab !== 'leaderboard' || !isSupabaseConfigured) return;
     let mounted = true;
-    setLbLoading(true);
     if (lbBoard === 'paradoxe') {
+      const cached = pxCacheRef.current[paradoxeSubBoard];
+      if (cached) {
+        setParadoxeBoard(cached);
+        setLbLoading(false);
+      } else {
+        setLbLoading(true);
+      }
       fetchParadoxeLeaderboard(paradoxeSubBoard, 25)
         .then((rows) => {
+          pxCacheRef.current[paradoxeSubBoard] = rows;
           if (mounted) setParadoxeBoard(rows);
         })
         .finally(() => {
           if (mounted) setLbLoading(false);
         });
     } else {
+      const cached = lbCacheRef.current[lbBoard];
+      if (cached) {
+        setLeaderboard(cached);
+        setLbLoading(false);
+      } else {
+        setLbLoading(true);
+      }
       fetchHubLeaderboard(lbBoard, 25)
         .then((rows) => {
+          lbCacheRef.current[lbBoard] = rows;
           if (mounted) setLeaderboard(rows);
         })
         .finally(() => {
@@ -413,6 +521,7 @@ export function App() {
       });
       if (res.ok && res.profile) {
         setProfile(res.profile);
+        writeCachedProfile(res.profile);
         setRefInput('');
         const msg = `Berhasil! +${res.coins_awarded ?? 100} Jorji Coins & +${res.xp_awarded ?? 50} XP dari ${res.referrer_name}.`;
         setRefFeedback({ kind: 'ok', text: msg });
@@ -787,7 +896,8 @@ export function App() {
                 ) : (
                   <div className="lb-list">
                     {paradoxeBoard.map((row, i) => {
-                      const isMe = profile !== null && row.telegram_id !== null && row.telegram_id === profile.telegram_id;
+                      const myTgId = profile?.telegram_id ?? boot.user?.telegramId ?? null;
+                      const isMe = myTgId !== null && row.telegram_id !== null && row.telegram_id === myTgId;
                       const rankClass = i === 0 ? 'r1' : i === 1 ? 'r2' : i === 2 ? 'r3' : '';
                       return (
                         <div key={row.id} className={`lb-row ${isMe ? 'me' : ''}`}>
@@ -816,7 +926,10 @@ export function App() {
               ) : (
                 <div className="lb-list">
                   {leaderboard.map((row, i) => {
-                    const isMe = profile !== null && row.id === profile.id;
+                    const myTgId = profile?.telegram_id ?? boot.user?.telegramId ?? null;
+                    const isMe =
+                      (profile !== null && row.id === profile.id) ||
+                      (myTgId !== null && row.telegram_id !== null && row.telegram_id === myTgId);
                     const rankClass = i === 0 ? 'r1' : i === 1 ? 'r2' : i === 2 ? 'r3' : '';
                     const lv = arcadeLevelFromXp(row.global_xp);
                     return (
@@ -918,25 +1031,39 @@ export function App() {
                 <div className="referral-code-box">
                   <div>
                     <div className="mini-stat-label">Kode Unikmu</div>
-                    <div className="referral-code-value">{myRefCode || 'TG-ONLY'}</div>
+                    <div className="referral-code-value">
+                      {myRefCode || (profileLoading ? 'MEMUAT...' : boot.user?.telegramId ? 'COBA LAGI' : 'TG-ONLY')}
+                    </div>
                   </div>
                   <div className="referral-code-actions">
-                    <button
-                      type="button"
-                      className="ref-small-btn"
-                      onClick={() => void handleCopyReferralCode()}
-                    >
-                      {copiedCode ? <IconCheck size={14} /> : <IconCopy size={14} />}
-                      <span>{copiedCode ? 'Disalin' : 'Salin'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="ref-small-btn ref-small-btn-accent"
-                      onClick={() => shareHubInvite(myRefCode)}
-                    >
-                      <IconShare size={13} />
-                      <span>Bagikan</span>
-                    </button>
+                    {!myRefCode && profileError && boot.user?.telegramId ? (
+                      <button
+                        type="button"
+                        className="ref-small-btn ref-small-btn-accent"
+                        onClick={() => void refreshProfile()}
+                      >
+                        <span>Muat Ulang</span>
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="ref-small-btn"
+                          onClick={() => void handleCopyReferralCode()}
+                        >
+                          {copiedCode ? <IconCheck size={14} /> : <IconCopy size={14} />}
+                          <span>{copiedCode ? 'Disalin' : 'Salin'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="ref-small-btn ref-small-btn-accent"
+                          onClick={() => shareHubInvite(myRefCode)}
+                        >
+                          <IconShare size={13} />
+                          <span>Bagikan</span>
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
 
