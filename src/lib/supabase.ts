@@ -198,9 +198,15 @@ export async function fetchHubLeaderboard(
 
   let query = supabase.from('jorji_profiles').select('*');
   if (board === 'timber') {
-    query = query.order('timber_best_score', { ascending: false }).order('timber_xp', { ascending: false });
+    query = query
+      .or('timber_best_score.gt.0,timber_wins.gt.0,timber_xp.gt.0')
+      .order('timber_best_score', { ascending: false })
+      .order('timber_xp', { ascending: false });
   } else if (board === 'blocade') {
-    query = query.order('blocade_xp', { ascending: false }).order('blocade_wins', { ascending: false });
+    query = query
+      .or('blocade_xp.gt.0,blocade_wins.gt.0,blocade_losses.gt.0')
+      .order('blocade_xp', { ascending: false })
+      .order('blocade_wins', { ascending: false });
   } else if (board === 'paradoxe') {
     query = query
       .order('paradoxe_level', { ascending: false })

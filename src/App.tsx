@@ -126,32 +126,49 @@ function AvatarImage({
   radius?: number;
 }) {
   const [failed, setFailed] = useState(!src);
+  const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     setFailed(!src);
+    setLoaded(false);
   }, [src]);
 
-  if (failed || !src) {
-    return (
-      <div
-        className="user-avatar-initial"
-        style={{ width: size, height: size, borderRadius: radius, fontSize: Math.round(size * 0.4) }}
-      >
-        {(name || 'P').charAt(0).toUpperCase()}
-      </div>
-    );
-  }
-
   return (
-    <img
-      src={src}
-      alt=""
-      className="user-avatar-circle"
-      style={{ width: size, height: size, borderRadius: radius }}
-      onLoad={(e) => {
-        if (e.currentTarget.naturalWidth <= 2) setFailed(true);
+    <div
+      className="user-avatar-initial"
+      style={{
+        position: 'relative',
+        overflow: 'hidden',
+        width: size,
+        height: size,
+        borderRadius: radius,
+        fontSize: Math.round(size * 0.4),
       }}
-      onError={() => setFailed(true)}
-    />
+    >
+      <span>{(name || 'P').charAt(0).toUpperCase()}</span>
+      {!failed && src && (
+        <img
+          src={src}
+          alt=""
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            opacity: loaded ? 1 : 0,
+            transition: 'opacity 0.2s ease',
+          }}
+          onLoad={(e) => {
+            if (e.currentTarget.naturalWidth <= 2) {
+              setFailed(true);
+            } else {
+              setLoaded(true);
+            }
+          }}
+          onError={() => setFailed(true)}
+        />
+      )}
+    </div>
   );
 }
 
@@ -302,6 +319,16 @@ export function App() {
     });
     window.location.replace(targetUrl);
   }, [boot, displayName]);
+
+  const centerChipInScroller = (btn: HTMLButtonElement) => {
+    const scroller = btn.parentElement;
+    if (!scroller) return;
+    const targetLeft = btn.offsetLeft - scroller.clientWidth / 2 + btn.clientWidth / 2;
+    scroller.scrollTo({
+      left: Math.max(0, targetLeft),
+      behavior: 'smooth',
+    });
+  };
 
   const launchGame = (gameId: HubGameId, mode?: 'paradox' | 'mirror') => {
     const meta = getHubGame(gameId);
@@ -550,9 +577,10 @@ export function App() {
                     key={cat}
                     type="button"
                     className={`filter-chip ${arcadeCategory === cat ? 'active' : ''}`}
-                    onClick={() => {
+                    onClick={(e) => {
                       triggerHaptic('select');
                       setArcadeCategory(cat);
+                      centerChipInScroller(e.currentTarget);
                     }}
                   >
                     {label}
@@ -706,7 +734,7 @@ export function App() {
                     onClick={(e) => {
                       triggerHaptic('select');
                       setLbBoard(key);
-                      e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+                      centerChipInScroller(e.currentTarget);
                     }}
                   >
                     {label}
@@ -804,7 +832,7 @@ export function App() {
                               ? `Lv.${lv.level} · ${row.timber_wins}W Duel · ${row.jorji_coins} Coins`
                               : lbBoard === 'blocade'
                                 ? `${row.blocade_wins}W/${row.blocade_losses}L · Streak ${row.blocade_best_streak}`
-                                : `Lv.${lv.level} · Timber ${row.timber_best_score} · Blocade ${row.blocade_wins}W · Paradox L${row.paradoxe_level ?? 1}`}
+                                : `Lv.${lv.level} · T:${row.timber_best_score} · B:${row.blocade_wins}W · P:Lv.${row.paradoxe_level ?? 1}`}
                           </div>
                         </div>
                         <div className="lb-metric">
