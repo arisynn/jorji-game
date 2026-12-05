@@ -10,9 +10,11 @@ import {
   arcadeLevelFromXp,
   claimReferralCode,
   fetchHubLeaderboard,
+  fetchParadoxeLeaderboard,
   isSupabaseConfigured,
   syncJorjiProfile,
   type JorjiProfileRow,
+  type ParadoxeBoardRow,
 } from './lib/supabase.ts';
 import {
   buildReferralLink,
@@ -142,7 +144,7 @@ function AvatarImage({
   return (
     <img
       src={src}
-      alt={name}
+      alt=""
       className="user-avatar-circle"
       style={{ width: size, height: size, borderRadius: radius }}
       onLoad={(e) => {
@@ -157,7 +159,9 @@ export function App() {
   const boot = useMemo(() => initHubTelegram(), []);
 
   const [tab, setTab] = useState<'arcade' | 'leaderboard' | 'profile'>(boot.initialTab);
+  const [arcadeCategory, setArcadeCategory] = useState<'all' | 'arcade' | 'strategy' | 'puzzle'>('all');
   const [lbBoard, setLbBoard] = useState<'global' | 'timber' | 'blocade' | 'paradoxe'>('global');
+  const [paradoxeSubBoard, setParadoxeSubBoard] = useState<'paradox' | 'mirror'>('paradox');
   const [displayName, setDisplayName] = useState(
     boot.user?.displayName || localStorage.getItem(NAME_STORAGE_KEY) || 'Player',
   );
@@ -167,6 +171,7 @@ export function App() {
 
   const [profile, setProfile] = useState<JorjiProfileRow | null>(null);
   const [leaderboard, setLeaderboard] = useState<JorjiProfileRow[]>([]);
+  const [paradoxeBoard, setParadoxeBoard] = useState<ParadoxeBoardRow[]>([]);
   const [lbLoading, setLbLoading] = useState(false);
   const [launchingGameTitle, setLaunchingGameTitle] = useState<string | null>(() => {
     const initial = getHubGame(boot.initialGame);
@@ -249,17 +254,27 @@ export function App() {
     if (tab !== 'leaderboard' || !isSupabaseConfigured) return;
     let mounted = true;
     setLbLoading(true);
-    fetchHubLeaderboard(lbBoard, 25)
-      .then((rows) => {
-        if (mounted) setLeaderboard(rows);
-      })
-      .finally(() => {
-        if (mounted) setLbLoading(false);
-      });
+    if (lbBoard === 'paradoxe') {
+      fetchParadoxeLeaderboard(paradoxeSubBoard, 25)
+        .then((rows) => {
+          if (mounted) setParadoxeBoard(rows);
+        })
+        .finally(() => {
+          if (mounted) setLbLoading(false);
+        });
+    } else {
+      fetchHubLeaderboard(lbBoard, 25)
+        .then((rows) => {
+          if (mounted) setLeaderboard(rows);
+        })
+        .finally(() => {
+          if (mounted) setLbLoading(false);
+        });
+    }
     return () => {
       mounted = false;
     };
-  }, [tab, lbBoard]);
+  }, [tab, lbBoard, paradoxeSubBoard]);
 
   // Direct deep-link launch (?game=...)
   useEffect(() => {
@@ -288,14 +303,16 @@ export function App() {
     window.location.replace(targetUrl);
   }, [boot, displayName]);
 
-  const launchGame = (gameId: HubGameId) => {
+  const launchGame = (gameId: HubGameId, mode?: 'paradox' | 'mirror') => {
     const meta = getHubGame(gameId);
     if (!meta) return;
     triggerHaptic('medium');
-    setLaunchingGameTitle(meta.title);
+    setLaunchingGameTitle(mode === 'mirror' ? 'PASTEL PARADOX · CERMIN' : meta.title);
     const targetUrl = buildGameLaunchUrl({
       game: meta,
       roomCode: null,
+      mode: mode ?? null,
+      autostart: Boolean(mode),
       entry: 'hub',
       identity: {
         displayName,
@@ -519,7 +536,31 @@ export function App() {
                 <span className="section-badge">{HUB_GAMES.length} Game Live</span>
               </div>
 
-              {HUB_GAMES.map((game) => (
+              {/* Scalable Category Filter Strip */}
+              <div className="chip-scroll-row" role="tablist" aria-label="Filter Kategori Game">
+                {(
+                  [
+                    ['all', 'Semua'],
+                    ['arcade', 'Arcade'],
+                    ['strategy', 'Strategi'],
+                    ['puzzle', 'Puzzle & Cermin'],
+                  ] as const
+                ).map(([cat, label]) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    className={`filter-chip ${arcadeCategory === cat ? 'active' : ''}`}
+                    onClick={() => {
+                      triggerHaptic('select');
+                      setArcadeCategory(cat);
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {HUB_GAMES.filter((g) => arcadeCategory === 'all' || g.category === arcadeCategory).map((game) => (
                 <motion.article
                   key={game.id}
                   whileTap={{ scale: 0.985 }}
@@ -598,21 +639,40 @@ export function App() {
                           </>
                         )}
                       </div>
-                      <motion.button
-                        whileTap={{ scale: 0.95 }}
-                        type="button"
-                        className={`play-cta ${
-                          game.id === 'timber-rush'
-                            ? 'play-cta-timber'
-                            : game.id === 'blocade'
-                              ? 'play-cta-blocade'
-                              : 'play-cta-paradoxe'
-                        }`}
-                        onClick={() => launchGame(game.id)}
-                      >
-                        <IconPlay size={12} />
-                        <span>MAIN</span>
-                      </motion.button>
+                      {game.id === 'paradoxe' ? (
+                        <div className="dual-cta-row">
+                          <motion.button
+                            whileTap={{ scale: 0.94 }}
+                            type="button"
+                            className="play-cta play-cta-paradoxe play-cta-compact"
+                            onClick={() => launchGame('paradoxe', 'paradox')}
+                          >
+                            <IconPlay size={11} />
+                            <span>8-Arah</span>
+                          </motion.button>
+                          <motion.button
+                            whileTap={{ scale: 0.94 }}
+                            type="button"
+                            className="play-cta play-cta-mirror play-cta-compact"
+                            onClick={() => launchGame('paradoxe', 'mirror')}
+                          >
+                            <IconPlay size={11} />
+                            <span>Cermin</span>
+                          </motion.button>
+                        </div>
+                      ) : (
+                        <motion.button
+                          whileTap={{ scale: 0.95 }}
+                          type="button"
+                          className={`play-cta ${
+                            game.id === 'timber-rush' ? 'play-cta-timber' : 'play-cta-blocade'
+                          }`}
+                          onClick={() => launchGame(game.id)}
+                        >
+                          <IconPlay size={12} />
+                          <span>MAIN</span>
+                        </motion.button>
+                      )}
                     </div>
                   </div>
                 </motion.article>
@@ -629,40 +689,98 @@ export function App() {
               transition={{ type: 'spring', stiffness: 360, damping: 28 }}
               style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
             >
-              <div className="segmented-bar">
+              {/* Scalable Horizontal Scrollable Game Chips (ready for 10+ games) */}
+              <div className="chip-scroll-row" role="tablist" aria-label="Pilih Papan Peringkat">
                 {(
                   [
-                    ['global', 'Global'],
-                    ['timber', 'Timber'],
+                    ['global', 'Global XP'],
+                    ['timber', 'Timber Rush'],
                     ['blocade', 'Blocade'],
-                    ['paradoxe', 'Paradox'],
+                    ['paradoxe', 'Pastel Paradox'],
                   ] as const
                 ).map(([key, label]) => (
                   <button
                     key={key}
                     type="button"
-                    className={`seg-btn ${lbBoard === key ? 'active' : ''}`}
-                    onClick={() => {
+                    className={`filter-chip ${lbBoard === key ? 'active' : ''}`}
+                    onClick={(e) => {
                       triggerHaptic('select');
                       setLbBoard(key);
+                      e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
                     }}
                   >
-                    {lbBoard === key && (
-                      <motion.span
-                        layoutId="lb-seg-bg"
-                        className="seg-bg"
-                        transition={{ type: 'spring', stiffness: 420, damping: 30 }}
-                      />
-                    )}
                     {label}
                   </button>
                 ))}
               </div>
 
+              {/* Sub-Mode Pill Bar for Multi-Mode Games (Pastel Paradox: 8-Arah & Mode Cermin) */}
+              {lbBoard === 'paradoxe' && (
+                <div className="sub-mode-bar" role="tablist" aria-label="Mode Pastel Paradox">
+                  {(
+                    [
+                      ['paradox', '8-Arah Klasik'],
+                      ['mirror', 'Mode Cermin'],
+                    ] as const
+                  ).map(([mKey, mLabel]) => (
+                    <button
+                      key={mKey}
+                      type="button"
+                      className={`sub-mode-btn ${paradoxeSubBoard === mKey ? 'active' : ''}`}
+                      onClick={() => {
+                        triggerHaptic('select');
+                        setParadoxeSubBoard(mKey);
+                      }}
+                    >
+                      {paradoxeSubBoard === mKey && (
+                        <motion.span
+                          layoutId="px-sub-seg-bg"
+                          className="seg-bg"
+                          transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+                        />
+                      )}
+                      {mLabel}
+                    </button>
+                  ))}
+                </div>
+              )}
+
               {lbLoading ? (
                 <div className="passport-card" style={{ textAlign: 'center', fontWeight: 700, color: 'var(--ink-secondary)' }}>
                   Memuat peringkat...
                 </div>
+              ) : lbBoard === 'paradoxe' ? (
+                paradoxeBoard.length === 0 ? (
+                  <div className="passport-card" style={{ textAlign: 'center', fontWeight: 700, color: 'var(--ink-secondary)' }}>
+                    {paradoxeSubBoard === 'mirror'
+                      ? 'Belum ada rekor Mode Cermin. Jadilah yang pertama!'
+                      : 'Belum ada rekor 8-Arah. Jadilah yang pertama!'}
+                  </div>
+                ) : (
+                  <div className="lb-list">
+                    {paradoxeBoard.map((row, i) => {
+                      const isMe = profile !== null && row.telegram_id !== null && row.telegram_id === profile.telegram_id;
+                      const rankClass = i === 0 ? 'r1' : i === 1 ? 'r2' : i === 2 ? 'r3' : '';
+                      return (
+                        <div key={row.id} className={`lb-row ${isMe ? 'me' : ''}`}>
+                          <div className={`lb-rank-badge ${rankClass}`}>#{i + 1}</div>
+                          <AvatarImage src={row.avatar_url} name={row.display_name} size={38} radius={12} />
+                          <div className="lb-info">
+                            <div className="lb-name">
+                              {row.display_name} {isMe ? '(Kamu)' : ''}
+                            </div>
+                            <div className="lb-sub">
+                              {row.stars} Bintang · {row.steps} langkah · {row.xp} XP
+                            </div>
+                          </div>
+                          <div className="lb-metric" style={{ color: paradoxeSubBoard === 'mirror' ? 'var(--coral-deep)' : 'var(--sky-deep)' }}>
+                            Lv.{row.level}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )
               ) : leaderboard.length === 0 ? (
                 <div className="passport-card" style={{ textAlign: 'center', fontWeight: 700, color: 'var(--ink-secondary)' }}>
                   Belum ada pemain di papan peringkat. Jadilah yang pertama!
@@ -686,9 +804,7 @@ export function App() {
                               ? `Lv.${lv.level} · ${row.timber_wins}W Duel · ${row.jorji_coins} Coins`
                               : lbBoard === 'blocade'
                                 ? `${row.blocade_wins}W/${row.blocade_losses}L · Streak ${row.blocade_best_streak}`
-                                : lbBoard === 'paradoxe'
-                                  ? `${row.paradoxe_stars ?? 0} Bintang · ${row.paradoxe_xp ?? 0} XP`
-                                  : `Lv.${lv.level} · Timber ${row.timber_best_score} · Blocade ${row.blocade_wins}W · Paradox L${row.paradoxe_level ?? 1}`}
+                                : `Lv.${lv.level} · Timber ${row.timber_best_score} · Blocade ${row.blocade_wins}W · Paradox L${row.paradoxe_level ?? 1}`}
                           </div>
                         </div>
                         <div className="lb-metric">
@@ -696,9 +812,7 @@ export function App() {
                             ? row.timber_best_score
                             : lbBoard === 'blocade'
                               ? `${row.blocade_xp} XP`
-                              : lbBoard === 'paradoxe'
-                                ? `Lv.${row.paradoxe_level ?? 1}`
-                                : `${row.global_xp} XP`}
+                              : `${row.global_xp} XP`}
                         </div>
                       </div>
                     );

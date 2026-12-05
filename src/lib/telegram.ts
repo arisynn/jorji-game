@@ -178,21 +178,27 @@ export function initHubTelegram(): HubBootRoute {
     }
   }
 
-  let hubKey = params.get('hub_key')?.trim() || '';
-  if (!hubKey) {
+  // Scope hubKey deterministically per Telegram account so multi-account Telegram on 1 device never collides!
+  let hubKey = '';
+  if (user?.telegramId) {
+    hubKey = `tg-${user.telegramId}`;
+  } else {
+    hubKey = params.get('hub_key')?.trim() || '';
+    if (!hubKey) {
+      try {
+        hubKey = localStorage.getItem('jorji_hub_key_v1') || '';
+      } catch {}
+    }
+    if (!hubKey) {
+      hubKey =
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `hub-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    }
     try {
-      hubKey = localStorage.getItem('jorji_hub_key_v1') || '';
+      localStorage.setItem('jorji_hub_key_v1', hubKey);
     } catch {}
   }
-  if (!hubKey) {
-    hubKey =
-      typeof crypto !== 'undefined' && crypto.randomUUID
-        ? crypto.randomUUID()
-        : `hub-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-  }
-  try {
-    localStorage.setItem('jorji_hub_key_v1', hubKey);
-  } catch {}
 
   const rawStartParam = (
     tg?.initDataUnsafe?.start_param ||

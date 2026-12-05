@@ -138,6 +138,58 @@ export async function claimReferralCode(params: {
   return (data as ReferralClaimResult) ?? { ok: false, error: 'Gagal memproses kode referral.' };
 }
 
+export interface ParadoxeBoardRow {
+  id: number;
+  telegram_id: number | null;
+  display_name: string;
+  avatar_url: string | null;
+  level: number;
+  stars: number;
+  steps: number;
+  xp: number;
+}
+
+export async function fetchParadoxeLeaderboard(
+  mode: 'paradox' | 'mirror',
+  limit = 25,
+): Promise<ParadoxeBoardRow[]> {
+  if (!supabase) return [];
+  const isMirror = mode === 'mirror';
+
+  let query = supabase
+    .from('paradoxe_profiles')
+    .select(
+      'id, telegram_id, display_name, avatar_url, level, classic_level, classic_stars, classic_steps, mirror_level, mirror_stars, mirror_steps, total_stars, total_steps, xp',
+    );
+
+  if (isMirror) {
+    query = query
+      .or('mirror_level.gt.1,mirror_stars.gt.0')
+      .order('mirror_level', { ascending: false })
+      .order('mirror_stars', { ascending: false })
+      .order('mirror_steps', { ascending: true });
+  } else {
+    query = query
+      .order('classic_level', { ascending: false })
+      .order('classic_stars', { ascending: false })
+      .order('classic_steps', { ascending: true });
+  }
+
+  const { data, error } = await query.limit(limit);
+  if (error || !data) return [];
+
+  return data.map((p) => ({
+    id: Number(p.id),
+    telegram_id: p.telegram_id ? Number(p.telegram_id) : null,
+    display_name: String(p.display_name || 'Player'),
+    avatar_url: p.avatar_url ? String(p.avatar_url) : null,
+    level: Number(isMirror ? (p.mirror_level || 1) : (p.classic_level || p.level || 1)),
+    stars: Number(isMirror ? (p.mirror_stars || 0) : (p.classic_stars ?? p.total_stars ?? 0)),
+    steps: Number(isMirror ? (p.mirror_steps || 0) : (p.classic_steps ?? p.total_steps ?? 0)),
+    xp: Number(p.xp || 0),
+  }));
+}
+
 export async function fetchHubLeaderboard(
   board: 'global' | 'timber' | 'blocade' | 'paradoxe',
   limit = 25,

@@ -5,6 +5,7 @@ export interface HubGameMeta {
   title: string;
   tagline: string;
   genre: string;
+  category: 'arcade' | 'strategy' | 'puzzle';
   baseUrl: string;
   accent: string;
   accentLight: string;
@@ -29,6 +30,7 @@ export const HUB_GAMES: HubGameMeta[] = [
     title: 'TIMBER RUSH',
     tagline: 'Tebang cepat, patahkan dahan dengan Chainsaw Fever, & duel 1v1 online!',
     genre: '16-Bit Arcade',
+    category: 'arcade',
     baseUrl: TIMBER_URL,
     accent: '#22a055',
     accentLight: '#dcfce7',
@@ -39,6 +41,7 @@ export const HUB_GAMES: HubGameMeta[] = [
     title: 'BLOCADE',
     tagline: 'Adu strategi di papan 9×9: pasang tembok, kunci jalur lawan & rebut mahkota!',
     genre: 'Tactical Maze',
+    category: 'strategy',
     baseUrl: BLOCADE_URL,
     accent: '#54B894',
     accentLight: '#DCF5EC',
@@ -49,6 +52,7 @@ export const HUB_GAMES: HubGameMeta[] = [
     title: 'PASTEL PARADOX',
     tagline: '2 Mode dalam 1 game: puzzle 8-arah serentak & Mode Cermin dual-board ice-slide!',
     genre: 'Logic & Mirror',
+    category: 'puzzle',
     baseUrl: PARADOXE_URL,
     accent: '#6298EE',
     accentLight: '#E3EEFF',
@@ -64,6 +68,8 @@ export function getHubGame(id: string | null | undefined): HubGameMeta | null {
 export function buildGameLaunchUrl(params: {
   game: HubGameMeta;
   roomCode?: string | null;
+  mode?: 'paradox' | 'mirror' | null;
+  autostart?: boolean;
   entry?: 'hub' | 'chat';
   identity: {
     displayName: string;
@@ -81,6 +87,12 @@ export function buildGameLaunchUrl(params: {
 
   url.searchParams.set('hub', hubOrigin);
   url.searchParams.set('entry', params.entry ?? 'hub');
+  if (params.mode) {
+    url.searchParams.set('mode', params.mode);
+  }
+  if (params.autostart) {
+    url.searchParams.set('autostart', '1');
+  }
   if (params.roomCode) {
     url.searchParams.set('room', params.roomCode.toUpperCase());
   }
