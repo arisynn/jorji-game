@@ -272,6 +272,23 @@ export async function POST(request: Request): Promise<Response> {
     const argLower = arg.toLowerCase();
 
     if (cmd === '/start') {
+      if (argLower.startsWith('ref_')) {
+        const refCode = arg.slice(4).toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (/^[A-Z0-9]{4,12}$/.test(refCode)) {
+          await telegramApi(botToken, 'sendMessage', {
+            chat_id: chatId,
+            text: `Kamu diundang ke <b>JorjiGame</b> dengan kode referral <code>${refCode}</code>! Buka sekarang untuk klaim <b>+100 Jorji Coins</b>.`,
+            parse_mode: 'HTML',
+            reply_markup: {
+              inline_keyboard: [
+                [{ text: 'Klaim +100 Jorji Coins', web_app: { url: `${HUB_URL}/?ref=${refCode}&tab=profile` } }],
+              ],
+            },
+          });
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+      }
+
       if (argLower.startsWith('timber_')) {
         const code = extractRoomCode(arg);
         if (code) {

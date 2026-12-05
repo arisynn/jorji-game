@@ -14,6 +14,7 @@ export interface HubBootRoute {
   rawStartParam: string | null;
   initialGame: HubGameId | null;
   initialRoomCode: string | null;
+  initialReferralCode: string | null;
   initialTab: 'arcade' | 'leaderboard' | 'profile';
 }
 
@@ -81,36 +82,46 @@ function getWebApp(): TelegramWebAppInstance | null {
 function parseStartParam(raw?: string | null): {
   game: HubGameId | null;
   room: string | null;
+  refCode: string | null;
   tab: 'arcade' | 'leaderboard' | 'profile';
 } {
-  if (!raw) return { game: null, room: null, tab: 'arcade' };
+  if (!raw) return { game: null, room: null, refCode: null, tab: 'arcade' };
   const trimmed = raw.trim();
   const lower = trimmed.toLowerCase();
 
-  if (lower === 'leaderboard') return { game: null, room: null, tab: 'leaderboard' };
-  if (lower === 'profile') return { game: null, room: null, tab: 'profile' };
+  if (lower === 'leaderboard') return { game: null, room: null, refCode: null, tab: 'leaderboard' };
+  if (lower === 'profile' || lower === 'referral') return { game: null, room: null, refCode: null, tab: 'profile' };
+  if (lower.startsWith('ref_')) {
+    const code = trimmed.slice(4).toUpperCase().replace(/[^A-Z0-9]/g, '');
+    return {
+      game: null,
+      room: null,
+      refCode: /^[A-Z0-9]{4,12}$/.test(code) ? code : null,
+      tab: 'profile',
+    };
+  }
   if (lower === 'timber' || lower === 'timber-rush') {
-    return { game: 'timber-rush', room: null, tab: 'arcade' };
+    return { game: 'timber-rush', room: null, refCode: null, tab: 'arcade' };
   }
   if (lower === 'blocade') {
-    return { game: 'blocade', room: null, tab: 'arcade' };
+    return { game: 'blocade', room: null, refCode: null, tab: 'arcade' };
   }
   if (lower === 'paradoxe' || lower === 'paradox' || lower === 'puzzle') {
-    return { game: 'paradoxe', room: null, tab: 'arcade' };
+    return { game: 'paradoxe', room: null, refCode: null, tab: 'arcade' };
   }
   if (lower.startsWith('timber_')) {
     const code = trimmed.slice(7).toUpperCase();
-    return { game: 'timber-rush', room: /^[A-Z0-9]{4,8}$/.test(code) ? code : null, tab: 'arcade' };
+    return { game: 'timber-rush', room: /^[A-Z0-9]{4,8}$/.test(code) ? code : null, refCode: null, tab: 'arcade' };
   }
   if (lower.startsWith('blocade_')) {
     const code = trimmed.slice(8).toUpperCase();
-    return { game: 'blocade', room: /^[A-Z0-9]{4,8}$/.test(code) ? code : null, tab: 'arcade' };
+    return { game: 'blocade', room: /^[A-Z0-9]{4,8}$/.test(code) ? code : null, refCode: null, tab: 'arcade' };
   }
   if (lower.startsWith('room_')) {
     const code = trimmed.slice(5).toUpperCase();
-    return { game: 'blocade', room: /^[A-Z0-9]{4,8}$/.test(code) ? code : null, tab: 'arcade' };
+    return { game: 'blocade', room: /^[A-Z0-9]{4,8}$/.test(code) ? code : null, refCode: null, tab: 'arcade' };
   }
-  return { game: null, room: null, tab: 'arcade' };
+  return { game: null, room: null, refCode: null, tab: 'arcade' };
 }
 
 export function initHubTelegram(): HubBootRoute {
@@ -198,17 +209,20 @@ export function initHubTelegram(): HubBootRoute {
 
   const fromStart =
     isReturningFromGame || alreadyConsumed
-      ? { game: null, room: null, tab: 'arcade' as const }
+      ? { game: null, room: null, refCode: null, tab: 'arcade' as const }
       : parseStartParam(rawStartParam);
 
   const qGame = params.get('game');
   const qRoom = params.get('room')?.trim().toUpperCase() || null;
+  const qRef = params.get('ref')?.trim().toUpperCase().replace(/[^A-Z0-9]/g, '') || null;
   const qTab = params.get('tab');
 
   const initialGame: HubGameId | null =
     qGame === 'timber-rush' || qGame === 'blocade' || qGame === 'paradoxe' ? qGame : fromStart.game;
   const initialRoomCode =
     qRoom && /^[A-Z0-9]{4,8}$/.test(qRoom) ? qRoom : fromStart.room;
+  const initialReferralCode =
+    qRef && /^[A-Z0-9]{4,12}$/.test(qRef) ? qRef : fromStart.refCode;
   const initialTab =
     qTab === 'leaderboard' || qTab === 'profile' ? qTab : fromStart.tab;
 
@@ -219,6 +233,7 @@ export function initHubTelegram(): HubBootRoute {
     rawStartParam: rawStartParam || null,
     initialGame,
     initialRoomCode,
+    initialReferralCode,
     initialTab,
   };
 }
@@ -258,10 +273,19 @@ export function triggerHaptic(kind: 'light' | 'medium' | 'select' | 'success'): 
   }
 }
 
-export function shareHubInvite(botUsername = 'JorjiGameBot'): void {
+export function buildReferralLink(referralCode?: string | null, botUsername = 'JorjiGameBot'): string {
   const shortName = (import.meta.env.VITE_TELEGRAM_APP_SHORT_NAME as string | undefined)?.trim();
-  const url = shortName ? `https://t.me/${botUsername}/${shortName}` : `https://t.me/${botUsername}`;
-  const text = 'Main TIMBER RUSH & BLOCADE bareng di JorjiGame Arcade Hub! 1 akun, semua game terhubung:';
+  const cleanCode = referralCode?.trim().toUpperCase();
+  const base = shortName ? `https://t.me/${botUsername}/${shortName}` : `https://t.me/${botUsername}`;
+  return cleanCode ? `${base}?startapp=ref_${cleanCode}` : base;
+}
+
+export function shareHubInvite(referralCode?: string | null, botUsername = 'JorjiGameBot'): void {
+  const url = buildReferralLink(referralCode, botUsername);
+  const cleanCode = referralCode?.trim().toUpperCase();
+  const text = cleanCode
+    ? `Main Timber Rush, Blocade & Pastel Paradox bareng di JorjiGame! Pakai kode referral ${cleanCode} buat bonus +100 Jorji Coins:`
+    : 'Main Timber Rush, Blocade & Pastel Paradox bareng di JorjiGame! Satu akun, semua game terhubung:';
   const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`;
   const tg = getWebApp();
   if (tg?.openTelegramLink) {

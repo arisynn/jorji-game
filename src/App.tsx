@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildGameLaunchUrl,
   getHubGame,
@@ -8,12 +8,14 @@ import {
 } from './lib/games.ts';
 import {
   arcadeLevelFromXp,
+  claimReferralCode,
   fetchHubLeaderboard,
   isSupabaseConfigured,
   syncJorjiProfile,
   type JorjiProfileRow,
 } from './lib/supabase.ts';
 import {
+  buildReferralLink,
   initHubTelegram,
   markStartParamConsumed,
   shareHubInvite,
@@ -21,6 +23,135 @@ import {
 } from './lib/telegram.ts';
 
 const NAME_STORAGE_KEY = 'jorji_hub_display_name_v1';
+
+/* Cohesive Bespoke Inline SVG Icons (Zero Emojis) */
+function IconCoin({ size = 16 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <circle cx="12" cy="12" r="9.5" fill="#F7D386" stroke="#B7791F" strokeWidth="2" />
+      <circle cx="12" cy="12" r="5.5" stroke="#B7791F" strokeWidth="1.8" strokeDasharray="3 2" />
+    </svg>
+  );
+}
+
+function IconGamepad({ size = 17 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2.5" y="6.5" width="19" height="11" rx="5.5" />
+      <path d="M8.5 10v4M6.5 12h4" />
+      <circle cx="15.5" cy="10.8" r="0.9" fill="currentColor" stroke="none" />
+      <circle cx="17.5" cy="13.2" r="0.9" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+function IconTrophy({ size = 17 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M7 4h10v5a5 5 0 0 1-10 0V4Z" />
+      <path d="M7 6H4.5a1.5 1.5 0 0 0-1.5 1.5v1A3.5 3.5 0 0 0 6.5 12H7" />
+      <path d="M17 6h2.5A1.5 1.5 0 0 1 21 7.5v1A3.5 3.5 0 0 1 17.5 12H17" />
+      <path d="M12 14v5M8.5 20h7" />
+    </svg>
+  );
+}
+
+function IconUser({ size = 17 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="8.5" r="4" />
+      <path d="M4.5 19.5c1.5-3.2 4.3-4.8 7.5-4.8s6 1.6 7.5 4.8" />
+    </svg>
+  );
+}
+
+function IconGift({ size = 20 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="8" width="18" height="4" rx="1.2" />
+      <path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" />
+      <path d="M12 8v13" />
+      <path d="M12 8H8.8a2.2 2.2 0 1 1 0-4.4C11 3.6 12 8 12 8Zm0 0h3.2a2.2 2.2 0 1 0 0-4.4C13 3.6 12 8 12 8Z" />
+    </svg>
+  );
+}
+
+function IconCopy({ size = 14 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="9" y="9" width="12" height="12" rx="2.5" />
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    </svg>
+  );
+}
+
+function IconCheck({ size = 14 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M5 13l4 4L19 7" />
+    </svg>
+  );
+}
+
+function IconShare({ size = 15 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="18" cy="5" r="3" />
+      <circle cx="6" cy="12" r="3" />
+      <circle cx="18" cy="19" r="3" />
+      <path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4" />
+    </svg>
+  );
+}
+
+function IconPlay({ size = 13 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
+      <path d="M7 5.2v13.6c0 .9 1 1.4 1.8.9l10.4-6.8a1.1 1.1 0 0 0 0-1.8L8.8 4.3C8 3.8 7 4.3 7 5.2Z" />
+    </svg>
+  );
+}
+
+function AvatarImage({
+  src,
+  name,
+  size = 46,
+  radius = 16,
+}: {
+  src?: string | null;
+  name: string;
+  size?: number;
+  radius?: number;
+}) {
+  const [failed, setFailed] = useState(!src);
+  useEffect(() => {
+    setFailed(!src);
+  }, [src]);
+
+  if (failed || !src) {
+    return (
+      <div
+        className="user-avatar-initial"
+        style={{ width: size, height: size, borderRadius: radius, fontSize: Math.round(size * 0.4) }}
+      >
+        {(name || 'P').charAt(0).toUpperCase()}
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={name}
+      className="user-avatar-circle"
+      style={{ width: size, height: size, borderRadius: radius }}
+      onLoad={(e) => {
+        if (e.currentTarget.naturalWidth <= 2) setFailed(true);
+      }}
+      onError={() => setFailed(true)}
+    />
+  );
+}
 
 export function App() {
   const boot = useMemo(() => initHubTelegram(), []);
@@ -42,9 +173,22 @@ export function App() {
     return initial ? initial.title : null;
   });
 
+  // Referral state
+  const [refInput, setRefInput] = useState(boot.initialReferralCode || '');
+  const [claimingRef, setClaimingRef] = useState(false);
+  const [refFeedback, setRefFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const autoClaimedRef = useRef(false);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    window.setTimeout(() => setToastMsg((cur) => (cur === msg ? null : cur)), 3200);
+  }, []);
+
   const refreshProfile = useCallback(
     async (customName?: string) => {
-      if (!isSupabaseConfigured) return;
+      if (!isSupabaseConfigured) return null;
       const nameToUse = (customName ?? displayName).trim() || 'Player';
       const synced = await syncJorjiProfile({
         displayName: nameToUse,
@@ -59,17 +203,47 @@ export function App() {
         setNameDraft(synced.display_name);
         try {
           localStorage.setItem(NAME_STORAGE_KEY, synced.display_name);
-        } catch {
-          // Ignore
-        }
+        } catch {}
       }
+      return synced;
     },
-    [boot.user, displayName],
+    [boot.user, boot.hubKey, displayName],
   );
 
   useEffect(() => {
     void refreshProfile();
   }, []);
+
+  // Auto-claim referral deep link (?startapp=ref_CODE or ?ref=CODE) once profile loads
+  useEffect(() => {
+    if (!boot.initialReferralCode || autoClaimedRef.current) return;
+    if (!profile || profile.referred_by_id) return;
+    autoClaimedRef.current = true;
+    markStartParamConsumed(boot.rawStartParam);
+
+    void (async () => {
+      setClaimingRef(true);
+      try {
+        const res = await claimReferralCode({
+          code: boot.initialReferralCode!,
+          telegramId: boot.user?.telegramId ?? profile.telegram_id,
+          hubKey: boot.hubKey,
+        });
+        if (res.ok && res.profile) {
+          setProfile(res.profile);
+          setRefInput('');
+          const msg = `Bonus +${res.coins_awarded ?? 100} Jorji Coins dari undangan ${res.referrer_name}!`;
+          setRefFeedback({ kind: 'ok', text: msg });
+          showToast(msg);
+          triggerHaptic('success');
+        } else if (res.error) {
+          setRefFeedback({ kind: 'err', text: res.error });
+        }
+      } finally {
+        setClaimingRef(false);
+      }
+    })();
+  }, [boot, profile, showToast]);
 
   useEffect(() => {
     if (tab !== 'leaderboard' || !isSupabaseConfigured) return;
@@ -87,7 +261,7 @@ export function App() {
     };
   }, [tab, lbBoard]);
 
-  // If deep-linked directly to a game (?game=timber-rush&room=...), navigate directly (zero iframe!)
+  // Direct deep-link launch (?game=...)
   useEffect(() => {
     const initial = getHubGame(boot.initialGame);
     if (!initial) {
@@ -150,8 +324,67 @@ export function App() {
     }
   };
 
+  const handleCopyReferralCode = async () => {
+    const code = profile?.referral_code;
+    if (!code) {
+      showToast('Buka lewat Telegram @JorjiGameBot untuk melihat kode referralmu.');
+      return;
+    }
+    triggerHaptic('light');
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedCode(true);
+      showToast(`Kode referral ${code} disalin!`);
+      window.setTimeout(() => setCopiedCode(false), 1800);
+    } catch {
+      showToast(`Kode referralmu: ${code}`);
+    }
+  };
+
+  const handleCopyReferralLink = async () => {
+    const code = profile?.referral_code;
+    const link = buildReferralLink(code);
+    triggerHaptic('light');
+    try {
+      await navigator.clipboard.writeText(link);
+      showToast('Link undangan referral disalin!');
+    } catch {
+      shareHubInvite(code);
+    }
+  };
+
+  const handleClaimReferral = async () => {
+    const clean = refInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (clean.length < 4) {
+      setRefFeedback({ kind: 'err', text: 'Masukkan kode referral yang valid (contoh: JG7K4P).' });
+      return;
+    }
+    setClaimingRef(true);
+    setRefFeedback(null);
+    try {
+      const res = await claimReferralCode({
+        code: clean,
+        telegramId: boot.user?.telegramId ?? profile?.telegram_id ?? null,
+        hubKey: boot.hubKey,
+      });
+      if (res.ok && res.profile) {
+        setProfile(res.profile);
+        setRefInput('');
+        const msg = `Berhasil! +${res.coins_awarded ?? 100} Jorji Coins & +${res.xp_awarded ?? 50} XP dari ${res.referrer_name}.`;
+        setRefFeedback({ kind: 'ok', text: msg });
+        showToast(msg);
+        triggerHaptic('success');
+      } else {
+        setRefFeedback({ kind: 'err', text: res.error || 'Kode referral gagal diklaim.' });
+      }
+    } finally {
+      setClaimingRef(false);
+    }
+  };
+
   const levelInfo = arcadeLevelFromXp(profile?.global_xp ?? 0);
-  const avatarSrc = boot.user?.avatarUrl || profile?.avatar_url || '/george-avatar.jpg';
+  const avatarSrc = boot.user?.avatarUrl || profile?.avatar_url || null;
+  const myRefCode = profile?.referral_code || null;
 
   if (launchingGameTitle) {
     return (
@@ -166,6 +399,20 @@ export function App() {
     <div className="hub-shell">
       <div className="ambient-orb orb-1" />
       <div className="ambient-orb orb-2" />
+      <div className="ambient-orb orb-3" />
+
+      <AnimatePresence>
+        {toastMsg && (
+          <motion.div
+            initial={{ opacity: 0, y: -14, x: '-50%' }}
+            animate={{ opacity: 1, y: 0, x: '-50%' }}
+            exit={{ opacity: 0, y: -12, x: '-50%' }}
+            className="hub-toast"
+          >
+            {toastMsg}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Hub Header */}
       <header className="hub-header">
@@ -178,10 +425,18 @@ export function App() {
             </div>
           </div>
         </div>
-        <div className="wallet-pill" title="Jorji Coins dipakai di semua game">
-          <span className="coin-badge-dot" />
+        <button
+          type="button"
+          className="wallet-pill"
+          title="Jorji Coins dipakai di semua game"
+          onClick={() => {
+            triggerHaptic('select');
+            setTab('profile');
+          }}
+        >
+          <IconCoin size={16} />
           <span>{profile?.jorji_coins ?? 0}</span>
-        </div>
+        </button>
       </header>
 
       {/* Main Content */}
@@ -199,14 +454,7 @@ export function App() {
               {/* Unified Player Passport Summary */}
               <div className="passport-card">
                 <div className="passport-top">
-                  <img
-                    src={avatarSrc}
-                    alt={displayName}
-                    className="user-avatar-circle"
-                    onError={(e) => {
-                      e.currentTarget.src = '/george-avatar.jpg';
-                    }}
-                  />
+                  <AvatarImage src={avatarSrc} name={displayName} size={46} radius={16} />
                   <div className="passport-meta">
                     <div className="passport-name">{displayName}</div>
                     <div className="passport-rank">{levelInfo.title}</div>
@@ -217,11 +465,53 @@ export function App() {
                   <div className="xp-bar-fill" style={{ width: `${levelInfo.progressPct}%` }} />
                 </div>
                 <div className="xp-caption">
-                  <span>Total Arcade XP: {profile?.global_xp ?? 0}</span>
+                  <span>Arcade XP: {profile?.global_xp ?? 0}</span>
                   <span>
                     {levelInfo.currentInLevel} / {levelInfo.neededForNext} XP
                   </span>
                 </div>
+                <div className="passport-mini-stats">
+                  <div className="mini-stat-box">
+                    <span className="mini-stat-label">Jorji Coins</span>
+                    <span className="mini-stat-val">{profile?.jorji_coins ?? 0}</span>
+                  </div>
+                  <div className="mini-stat-box">
+                    <span className="mini-stat-label">Game Aktif</span>
+                    <span className="mini-stat-val">{HUB_GAMES.length} Live</span>
+                  </div>
+                  <div className="mini-stat-box">
+                    <span className="mini-stat-label">Referral</span>
+                    <span className="mini-stat-val">{profile?.referral_count ?? 0} Teman</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Referral Quick Promo Banner */}
+              <div className="ref-promo-card">
+                <div className="ref-promo-left">
+                  <div className="ref-icon-box">
+                    <IconGift size={20} />
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="ref-promo-title">Kode Referral · +150 Coins</div>
+                    <div className="ref-promo-sub">
+                      {myRefCode
+                        ? `Kodemu: ${myRefCode} · Ajak teman main bareng`
+                        : 'Undang teman & klaim bonus Jorji Coins'}
+                    </div>
+                  </div>
+                </div>
+                <motion.button
+                  whileTap={{ scale: 0.94 }}
+                  type="button"
+                  className="ref-promo-btn"
+                  onClick={() => {
+                    triggerHaptic('select');
+                    setTab('profile');
+                  }}
+                >
+                  Buka
+                </motion.button>
               </div>
 
               <div className="section-head">
@@ -280,9 +570,7 @@ export function App() {
                   )}
 
                   <div className="game-body">
-                    <div className="game-title-row">
-                      <h3 className="game-name">{game.title}</h3>
-                    </div>
+                    <h3 className="game-name">{game.title}</h3>
                     <p className="game-desc">{game.tagline}</p>
                     <div className="tag-row">
                       {game.tags.map((t) => (
@@ -305,7 +593,7 @@ export function App() {
                           </>
                         ) : (
                           <>
-                            Level: <strong>{profile?.paradoxe_level ?? 1}</strong> · ⭐{' '}
+                            Level: <strong>{profile?.paradoxe_level ?? 1}</strong> · Bintang:{' '}
                             <strong>{profile?.paradoxe_stars ?? 0}</strong>
                           </>
                         )}
@@ -322,26 +610,13 @@ export function App() {
                         }`}
                         onClick={() => launchGame(game.id)}
                       >
-                        MAIN ▶
+                        <IconPlay size={12} />
+                        <span>MAIN</span>
                       </motion.button>
                     </div>
                   </div>
                 </motion.article>
               ))}
-
-              <div className="section-head">
-                <h2 className="section-title">Segera Hadir di Hub</h2>
-              </div>
-              <div className="soon-row">
-                <div className="soon-card">
-                  <div className="soon-title">🧱 Bloxorz</div>
-                  <div className="soon-sub">3D Block Puzzle · Coming Soon</div>
-                </div>
-                <div className="soon-card">
-                  <div className="soon-title">🧩 Match-3 Blitz</div>
-                  <div className="soon-sub">Onet &amp; Triple Match · Coming Soon</div>
-                </div>
-              </div>
             </motion.div>
           )}
 
@@ -357,10 +632,10 @@ export function App() {
               <div className="segmented-bar">
                 {(
                   [
-                    ['global', '🏆 Global'],
-                    ['timber', '🪓 Timber'],
-                    ['blocade', '⚔️ Blocade'],
-                    ['paradoxe', '🧩 Paradox'],
+                    ['global', 'Global'],
+                    ['timber', 'Timber'],
+                    ['blocade', 'Blocade'],
+                    ['paradoxe', 'Paradox'],
                   ] as const
                 ).map(([key, label]) => (
                   <button
@@ -385,11 +660,11 @@ export function App() {
               </div>
 
               {lbLoading ? (
-                <div className="passport-card" style={{ textAlign: 'center', fontWeight: 700 }}>
+                <div className="passport-card" style={{ textAlign: 'center', fontWeight: 700, color: 'var(--ink-secondary)' }}>
                   Memuat peringkat...
                 </div>
               ) : leaderboard.length === 0 ? (
-                <div className="passport-card" style={{ textAlign: 'center', fontWeight: 700 }}>
+                <div className="passport-card" style={{ textAlign: 'center', fontWeight: 700, color: 'var(--ink-secondary)' }}>
                   Belum ada pemain di papan peringkat. Jadilah yang pertama!
                 </div>
               ) : (
@@ -401,15 +676,7 @@ export function App() {
                     return (
                       <div key={row.id} className={`lb-row ${isMe ? 'me' : ''}`}>
                         <div className={`lb-rank-badge ${rankClass}`}>#{i + 1}</div>
-                        <img
-                          src={row.avatar_url || '/george-avatar.jpg'}
-                          alt={row.display_name}
-                          className="user-avatar-circle"
-                          style={{ width: 38, height: 38, borderRadius: 12 }}
-                          onError={(e) => {
-                            e.currentTarget.src = '/george-avatar.jpg';
-                          }}
-                        />
+                        <AvatarImage src={row.avatar_url} name={row.display_name} size={38} radius={12} />
                         <div className="lb-info">
                           <div className="lb-name">
                             {row.display_name} {isMe ? '(Kamu)' : ''}
@@ -418,9 +685,9 @@ export function App() {
                             {lbBoard === 'timber'
                               ? `Lv.${lv.level} · ${row.timber_wins}W Duel · ${row.jorji_coins} Coins`
                               : lbBoard === 'blocade'
-                                ? `${row.blocade_wins}W/${row.blocade_losses}L · Best Streak ${row.blocade_best_streak}`
+                                ? `${row.blocade_wins}W/${row.blocade_losses}L · Streak ${row.blocade_best_streak}`
                                 : lbBoard === 'paradoxe'
-                                  ? `⭐ ${row.paradoxe_stars ?? 0} Bintang · ${row.paradoxe_xp ?? 0} XP`
+                                  ? `${row.paradoxe_stars ?? 0} Bintang · ${row.paradoxe_xp ?? 0} XP`
                                   : `Lv.${lv.level} · Timber ${row.timber_best_score} · Blocade ${row.blocade_wins}W · Paradox L${row.paradoxe_level ?? 1}`}
                           </div>
                         </div>
@@ -450,16 +717,10 @@ export function App() {
               transition={{ type: 'spring', stiffness: 360, damping: 28 }}
               style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
             >
+              {/* Passport + Nickname Card */}
               <div className="passport-card">
                 <div className="passport-top">
-                  <img
-                    src={avatarSrc}
-                    alt={displayName}
-                    className="user-avatar-circle"
-                    onError={(e) => {
-                      e.currentTarget.src = '/george-avatar.jpg';
-                    }}
-                  />
+                  <AvatarImage src={avatarSrc} name={displayName} size={48} radius={16} />
                   <div className="passport-meta">
                     <div className="passport-name">{displayName}</div>
                     <div className="passport-rank">
@@ -492,9 +753,98 @@ export function App() {
                     onClick={handleSaveNickname}
                     className="hub-btn-primary"
                   >
-                    {savingName ? '...' : savedNotice ? 'Tersimpan!' : 'Simpan'}
+                    {savingName ? '...' : savedNotice ? 'Tersimpan' : 'Simpan'}
                   </button>
                 </div>
+              </div>
+
+              {/* Dedicated Kode Referral Card */}
+              <div className="referral-card">
+                <div className="referral-head">
+                  <div className="referral-title-wrap">
+                    <div className="ref-icon-box" style={{ width: 38, height: 38, borderRadius: 12 }}>
+                      <IconGift size={18} />
+                    </div>
+                    <div>
+                      <div className="section-title" style={{ fontSize: 15 }}>Kode Referral</div>
+                      <div className="brand-sub">Undang teman: +150 Coins · Teman: +100 Coins</div>
+                    </div>
+                  </div>
+                  <span className="referral-badge">+150 Coins</span>
+                </div>
+
+                <div className="referral-code-box">
+                  <div>
+                    <div className="mini-stat-label">Kode Unikmu</div>
+                    <div className="referral-code-value">{myRefCode || 'TG-ONLY'}</div>
+                  </div>
+                  <div className="referral-code-actions">
+                    <button
+                      type="button"
+                      className="ref-small-btn"
+                      onClick={() => void handleCopyReferralCode()}
+                    >
+                      {copiedCode ? <IconCheck size={14} /> : <IconCopy size={14} />}
+                      <span>{copiedCode ? 'Disalin' : 'Salin'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="ref-small-btn ref-small-btn-accent"
+                      onClick={() => shareHubInvite(myRefCode)}
+                    >
+                      <IconShare size={13} />
+                      <span>Bagikan</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="ref-reward-row">
+                  <div className="ref-stat-pill">
+                    <span>Teman Bergabung</span>
+                    <strong>{profile?.referral_count ?? 0} Orang</strong>
+                  </div>
+                  <div className="ref-stat-pill">
+                    <span>Bonus Terkumpul</span>
+                    <strong>+{profile?.referral_coins_earned ?? 0} Coins</strong>
+                  </div>
+                </div>
+
+                <div className="ref-divider" />
+
+                {profile?.referred_by_id ? (
+                  <div className="ref-claimed-pill">
+                    <IconCheck size={16} />
+                    <span>
+                      Terhubung lewat undangan <strong>{profile.referred_by_name || 'Teman'}</strong> (+100 Coins diklaim)
+                    </span>
+                  </div>
+                ) : (
+                  <>
+                    <div className="ref-claim-label">Punya kode referral teman? Klaim +100 Jorji Coins</div>
+                    <div className="name-edit-row">
+                      <input
+                        type="text"
+                        maxLength={12}
+                        value={refInput}
+                        onChange={(e) => setRefInput(e.target.value.toUpperCase())}
+                        placeholder="CONTOH: JG7K4P"
+                        className="hub-input hub-input-code"
+                      />
+                      <button
+                        type="button"
+                        disabled={claimingRef || refInput.trim().length < 4}
+                        onClick={() => void handleClaimReferral()}
+                        className="hub-btn-primary"
+                      >
+                        {claimingRef ? '...' : 'Klaim'}
+                      </button>
+                    </div>
+                  </>
+                )}
+
+                {refFeedback && (
+                  <div className={`ref-feedback ${refFeedback.kind}`}>{refFeedback.text}</div>
+                )}
               </div>
 
               <div className="section-head">
@@ -503,7 +853,10 @@ export function App() {
 
               <div className="per-game-grid">
                 <div className="per-game-card">
-                  <div className="per-game-title">🪓 TIMBER RUSH</div>
+                  <div className="per-game-title">
+                    <span className="per-game-dot" style={{ background: '#22a055' }} />
+                    <span>TIMBER RUSH</span>
+                  </div>
                   <div className="per-game-stat">
                     <span>Best Score</span>
                     <strong>{profile?.timber_best_score ?? 0}</strong>
@@ -521,7 +874,10 @@ export function App() {
                 </div>
 
                 <div className="per-game-card">
-                  <div className="per-game-title">⚔️ BLOCADE</div>
+                  <div className="per-game-title">
+                    <span className="per-game-dot" style={{ background: '#54b894' }} />
+                    <span>BLOCADE</span>
+                  </div>
                   <div className="per-game-stat">
                     <span>Blocade XP</span>
                     <strong>{profile?.blocade_xp ?? 0}</strong>
@@ -539,14 +895,17 @@ export function App() {
                 </div>
 
                 <div className="per-game-card per-game-card-wide">
-                  <div className="per-game-title">🧩 PASTEL PARADOX</div>
+                  <div className="per-game-title">
+                    <span className="per-game-dot" style={{ background: '#6298ee' }} />
+                    <span>PASTEL PARADOX</span>
+                  </div>
                   <div className="per-game-stat">
                     <span>Level Tertinggi</span>
                     <strong>Lv.{profile?.paradoxe_level ?? 1}</strong>
                   </div>
                   <div className="per-game-stat">
                     <span>Total Bintang</span>
-                    <strong>⭐ {profile?.paradoxe_stars ?? 0}</strong>
+                    <strong>{profile?.paradoxe_stars ?? 0} Bintang</strong>
                   </div>
                   <div className="per-game-stat">
                     <span>Paradox XP</span>
@@ -559,44 +918,48 @@ export function App() {
                 whileTap={{ scale: 0.97 }}
                 type="button"
                 className="hub-btn-share"
-                onClick={() => shareHubInvite()}
+                onClick={() => void handleCopyReferralLink()}
               >
-                🚀 Ajak Teman Main di @JorjiGameBot
+                <IconShare size={16} />
+                <span>Salin Link Undangan @JorjiGameBot</span>
               </motion.button>
             </motion.div>
           )}
         </AnimatePresence>
       </main>
 
-      {/* Bottom Navigation Dock */}
-      <nav className="hub-dock" aria-label="Navigasi Hub">
-        {(
-          [
-            ['arcade', '🎮 Arcade'],
-            ['leaderboard', '🏆 Rank'],
-            ['profile', '👤 Profil'],
-          ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            className={`dock-btn ${tab === key ? 'active' : ''}`}
-            onClick={() => {
-              triggerHaptic('select');
-              setTab(key);
-            }}
-          >
-            {tab === key && (
-              <motion.span
-                layoutId="dock-pill"
-                className="dock-active-pill"
-                transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-              />
-            )}
-            {label}
-          </button>
-        ))}
-      </nav>
+      {/* Floating Frosted Bottom Navigation Dock */}
+      <div className="hub-dock-wrap">
+        <nav className="hub-dock" aria-label="Navigasi Hub">
+          {(
+            [
+              ['arcade', 'Arcade', IconGamepad],
+              ['leaderboard', 'Peringkat', IconTrophy],
+              ['profile', 'Profil', IconUser],
+            ] as const
+          ).map(([key, label, Icon]) => (
+            <button
+              key={key}
+              type="button"
+              className={`dock-btn ${tab === key ? 'active' : ''}`}
+              onClick={() => {
+                triggerHaptic('select');
+                setTab(key);
+              }}
+            >
+              {tab === key && (
+                <motion.span
+                  layoutId="dock-pill"
+                  className="dock-active-pill"
+                  transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+                />
+              )}
+              <Icon size={16} />
+              <span>{label}</span>
+            </button>
+          ))}
+        </nav>
+      </div>
     </div>
   );
 }

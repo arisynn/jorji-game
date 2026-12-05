@@ -10,6 +10,7 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
       auth: {
         persistSession: true,
         autoRefreshToken: true,
+        lock: async <R>(_name: string, _acquireTimeout: number, fn: () => Promise<R>): Promise<R> => fn(),
       },
     })
   : null;
@@ -36,6 +37,11 @@ export interface JorjiProfileRow {
   paradoxe_xp?: number;
   paradoxe_level?: number;
   paradoxe_stars?: number;
+  referral_code?: string | null;
+  referred_by_id?: number | null;
+  referred_by_name?: string | null;
+  referral_count?: number;
+  referral_coins_earned?: number;
   created_at: string;
   updated_at: string;
 }
@@ -91,17 +97,45 @@ export async function syncJorjiProfile(identity: {
   avatarUrl?: string | null;
   hubKey?: string | null;
 }): Promise<JorjiProfileRow | null> {
-  if (!supabase) return null;
+  if (!supabase || !identity.telegramId) return null;
   await ensureSignedIn();
   const { data, error } = await supabase.rpc('upsert_jorji_profile', {
     p_display_name: identity.displayName.trim().slice(0, 32) || 'Player',
-    p_telegram_id: identity.telegramId ?? null,
+    p_telegram_id: identity.telegramId,
     p_username: identity.username ?? null,
     p_avatar_url: identity.avatarUrl ?? null,
     p_hub_key: identity.hubKey ?? null,
   });
   if (error || !data) return null;
   return data as JorjiProfileRow;
+}
+
+export interface ReferralClaimResult {
+  ok: boolean;
+  error?: string;
+  coins_awarded?: number;
+  xp_awarded?: number;
+  referrer_name?: string;
+  profile?: JorjiProfileRow;
+}
+
+export async function claimReferralCode(params: {
+  code: string;
+  telegramId?: number | null;
+  hubKey?: string | null;
+}): Promise<ReferralClaimResult> {
+  if (!supabase) return { ok: false, error: 'Supabase belum terhubung.' };
+  if (!params.telegramId) {
+    return { ok: false, error: 'Buka lewat Telegram @JorjiGameBot untuk klaim referral.' };
+  }
+  await ensureSignedIn();
+  const { data, error } = await supabase.rpc('claim_jorji_referral', {
+    p_code: params.code.trim().toUpperCase(),
+    p_telegram_id: params.telegramId,
+    p_hub_key: params.hubKey ?? null,
+  });
+  if (error) return { ok: false, error: error.message };
+  return (data as ReferralClaimResult) ?? { ok: false, error: 'Gagal memproses kode referral.' };
 }
 
 export async function fetchHubLeaderboard(

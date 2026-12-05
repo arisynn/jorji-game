@@ -47,12 +47,12 @@ export const HUB_GAMES: HubGameMeta[] = [
   {
     id: 'paradoxe',
     title: 'PASTEL PARADOX',
-    tagline: 'Geser semua blok 8-arah sekaligus dengan aturan terbalik & rotasi—uji logika di papan 5×5!',
-    genre: '8-Dir Logic Puzzle',
+    tagline: '2 Mode dalam 1 game: puzzle 8-arah serentak & Mode Cermin dual-board ice-slide!',
+    genre: 'Logic & Mirror',
     baseUrl: PARADOXE_URL,
-    accent: '#73a4f5',
-    accentLight: '#e0ecff',
-    tags: ['Solo Puzzle', 'Paradox Lab', 'Global Rank'],
+    accent: '#6298EE',
+    accentLight: '#E3EEFF',
+    tags: ['8-Arah', 'Mode Cermin', 'Paradox Lab'],
   },
 ];
 
